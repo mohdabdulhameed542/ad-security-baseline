@@ -10,5 +10,5 @@
 - GPO settings are read by registry key from `Get-GPOReport` XML. Six of the nine policies have an expected value and are reported as `Compliant` or `Deviates`; missing settings and unreadable values are reported explicitly.
 - Kerberos severity follows the AES bits of `msDS-SupportedEncryptionTypes`: only DES or RC4 without AES is High, and a mask that also lists AES is Information.
 - Computer accounts, including domain controllers, are skipped by the Protected Users and `NOT_DELEGATED` checks.
-- Documentation for check inputs, GPO XML paths, permissions, the enterprise access model, Kerberos hardening and Microsoft Learn sources, with a module manifest that carries author, project and license links.
+- Documentation for check inputs, GPO XML paths, permissions, the enterprise access model, Kerberos hardening and Microsoft Learn sources. The module can be published to a gallery with project and license links.
 - Offline Pester fixtures, PSScriptAnalyzer linting and a command usage check, run in CI under Windows PowerShell 5.1 and PowerShell 7.

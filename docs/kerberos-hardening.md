@@ -8,7 +8,7 @@ Flag values come from the [userAccountControl attribute reference](https://learn
 | --- | --- | --- |
 | `ADS_UF_ACCOUNTDISABLE` | `0x2` | Account disabled |
 | `ADS_UF_PASSWD_NOTREQD` | `0x20` | Password is not required |
-| `ADS_UF_SERVER_TRUST_ACCOUNT` | `0x2000` | Server trust account |
+| `ADS_UF_SERVER_TRUST_ACCOUNT` | `0x2000` | Domain controller computer account |
 | `ADS_UF_DONT_EXPIRE_PASSWD` | `0x10000` | Password does not expire |
 | `ADS_UF_TRUSTED_FOR_DELEGATION` | `0x80000` | Trusted for Kerberos delegation |
 | `ADS_UF_NOT_DELEGATED` | `0x100000` | User context cannot be delegated to a service |
@@ -28,9 +28,9 @@ The KDC reads `msDS-SupportedEncryptionTypes` when it issues service tickets. A 
 | `0x8` | AES 128 |
 | `0x10` | AES 256 |
 
-The audit grades a mask by its AES bits. A mask with DES or RC4 and neither AES bit (`0x18` clear), such as `0x4`, is High. A mask that lists RC4 or DES next to AES, such as `0x1C`, is Information, because AES remains available for ticket encryption.
+The audit grades a mask by its AES bits. A mask with DES or RC4 and neither AES bit (`0x18` clear), such as `0x4`, is High. A mask that lists RC4 or DES next to AES, such as `0x1C`, is Information. That grade describes the mask only. An AES bit declares that the account supports AES; it does not show that the account holds AES keys, which requires the password to have been set after the domain could issue AES keys, or that its tickets use AES.
 
-A value of `0` means not defined, and the KDC then applies `DefaultDomainSupportedEncTypes`. An SPN-bearing account with an unset value is therefore listed for review of that domain setting. Domain controllers on Windows Server 2025 do not issue RC4 TGTs, and updates from November 8, 2022 changed the default for accounts without an explicit value to AES-SHA1.
+A value of `0` means not defined, and the KDC then applies `DefaultDomainSupportedEncTypes`. An SPN-bearing account with an unset value is therefore listed for review of that domain setting. Domain controllers on Windows Server 2025 do not issue RC4 TGTs, and updates from November 8, 2022 changed the default for accounts without `msDS-SupportedEncryptionTypes` to AES session keys. That change applies to session keys, not to ticket encryption.
 
 ## krbtgt password age
 

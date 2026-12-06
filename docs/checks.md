@@ -1,5 +1,15 @@
 # Audit checks
 
+## Severity
+
+Every finding carries one severity.
+
+- High marks a configuration the check treats as a direct weakness. Example: a KerberosRisk account whose `msDS-SupportedEncryptionTypes` mask lists DES or RC4 and no AES bit.
+- Review marks a finding that needs an administrator's judgment. Example: a GpoSetting row reported as `Deviates`.
+- Information records a value without calling it a weakness. Example: a KerberosRisk mask that lists AES next to RC4, such as `28`.
+
+Severity grades a single finding, while check status (completed, skipped or failed) records whether the check ran at all.
+
 ## PrivilegedGroupMember
 
 Resolves local privileged groups by well-known SID or domain RID. The list covers the SID-resolvable protected groups and the policy administrators group at RID `520`. On child-domain runs the check also looks up RIDs `518`, `519` and `527` in the forest root. It emits each recursive membership and flags enabled user accounts in the audited domain that are outside Protected Users. Computer accounts, including domain controllers in the Domain Controllers (516) and Read-only Domain Controllers (521) groups, are skipped because Protected Users applies to users. Review account eligibility before using Protected Users. [Well-known SIDs](https://learn.microsoft.com/en-us/windows/win32/secauthz/well-known-sids), [Protected accounts and groups](https://learn.microsoft.com/en-us/windows-server/identity/ad-ds/plan/security-best-practices/appendix-c--protected-accounts-and-groups-in-active-directory), [Get-ADGroupMember](https://learn.microsoft.com/en-us/powershell/module/activedirectory/get-adgroupmember), [Protected Users](https://learn.microsoft.com/en-us/windows-server/security/credentials-protection-and-management/protected-users-security-group)
