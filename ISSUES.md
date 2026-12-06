@@ -1,11 +1,5 @@
 # Good first issues
 
-## Define the severity labels
-
-Labels: `documentation`, `good first issue`
-
-Readers see `Information`, `Review` and `High` in every CSV but nowhere is it said how they differ. Add a short section to `docs/checks.md` that defines the three labels and names one check row that uses each. Rows with `Error` status can be mentioned in a closing sentence.
-
 ## Cover duplicate GPO display names
 
 Labels: `tests`, `good first issue`
