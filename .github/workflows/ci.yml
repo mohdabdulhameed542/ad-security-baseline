@@ -1,0 +1,34 @@
+name: Checks
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  checks:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v7
+      - name: Install RSAT features
+        shell: powershell
+        run: |
+          if (Get-Command -Name Install-WindowsFeature -ErrorAction SilentlyContinue) {
+            $result = Install-WindowsFeature RSAT-AD-PowerShell,GPMC -ErrorAction Stop
+            if (-not $result.Success) { throw 'RSAT feature installation failed.' }
+          } else {
+            Write-Host 'Install-WindowsFeature is unavailable on this runner. Continuing with offline checks.'
+          }
+      - name: Install check dependencies
+        shell: pwsh
+        run: |
+          Install-Module -Name Pester -MinimumVersion 5.0.0 -Scope CurrentUser -Force -AllowClobber
+          Install-Module -Name PSScriptAnalyzer -Scope CurrentUser -Force
+      - name: Run checks
+        shell: pwsh
+        run: |
+          $rsatAvailable = [bool](Get-Module -ListAvailable -Name ActiveDirectory) -and
+            [bool](Get-Module -ListAvailable -Name GroupPolicy)
+          ./build/Invoke-Checks.ps1 -RequireRsat:$rsatAvailable
