@@ -1,34 +1,30 @@
-# Draft issues
+# Good first issues
 
-## Describe severity labels in check documentation
+## Define the severity labels
 
-**Labels** `documentation`, `good first issue`
+Labels: `documentation`, `good first issue`
 
-Explain how the module uses `Information`, `Review` and `High` so readers can triage report rows.
+Readers see `Information`, `Review` and `High` in every CSV but nowhere is it said how they differ. Add a short section to `docs/checks.md` that defines the three labels and names one check row that uses each. Rows with `Error` status can be mentioned in a closing sentence.
 
-**Acceptance criteria**
+## Cover duplicate GPO display names
 
-- Define the three labels in `docs/checks.md` using current check behavior.
-- Give one current check example for each label.
+Labels: `tests`, `good first issue`
 
-## Add a report fixture for duplicate GPO names
+Display names are not unique in a domain, so two GPOs can share a name and carry different values.
 
-**Labels** `tests`, `good first issue`
+1. Add a synthetic fixture under `tests/fixtures/gpo/` with two `GPO` entries that share one `Name`.
+2. Assert that `Get-ADSBGpoSetting` returns a row set for each entry.
 
-Exercise two GPO entries with the same display name and different setting values.
+## Test an empty GPO inventory
 
-**Acceptance criteria**
+Labels: `tests`
 
-- The fixture uses synthetic names and values.
-- The test verifies the parser returns both policy rows.
+Add one Pester case: a valid `GPOs` report with no `GPO` children, returned by the mocked `Get-GPOReport`. The result is one `Not configured` row per policy name with the "no GPO entries" detail.
 
-## Cover the empty GPO inventory path
+## Count Compliant and Deviates rows in summary.html
 
-**Labels** `tests`, `good first issue`
+Labels: `enhancement`, `good first issue`
 
-Add a fixture for valid report XML with no GPO entries.
+**Where to look:** `Invoke-ADSBAudit.ps1`, the HTML block, and `Get-ADSBGpoSetting.ps1` for the status values.
 
-**Acceptance criteria**
-
-- The test asserts one report-scoped row per policy name and checks the no-entries detail.
-- The test runs through the mocked `Get-GPOReport` command.
+**Done when:** the GpoSetting section of `summary.html` shows how many rows are `Compliant`, `Deviates` and `Not configured`, the counts are HTML-encoded like the rest of the page, and a test covers a run with mixed statuses.

@@ -8,9 +8,9 @@ Include what you found, how to reproduce it, and the impact you expect. You shou
 
 ## Scope
 
-In scope: code, scripts, templates and detection content in this repository.
+In scope: the PowerShell module under `src/`, the scripts under `build/` and the CI workflow. Examples are a way to make an audit write outside the chosen output directory, change directory objects, or leak data from CSV, HTML or JSON output.
 
-Out of scope: vulnerabilities in Microsoft, Okta, Google Cloud, AWS or other vendor services. Report those to the vendor.
+Out of scope: weaknesses in Active Directory, Group Policy or the RSAT modules themselves. Report those to Microsoft.
 
 ## Supported versions
 

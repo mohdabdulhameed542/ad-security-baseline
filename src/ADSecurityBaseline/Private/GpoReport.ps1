@@ -1,30 +1,30 @@
 $script:ADSBPolicy = [ordered]@{
     'Domain controller: LDAP server signing requirements' = @{
-        Key = 'Services\NTDS\Parameters\LDAPServerIntegrity'; Type = 'Number'; Reference = $script:ADSBReference.LdapSigning
+        Key = 'Services\NTDS\Parameters\LDAPServerIntegrity'; Type = 'Number'; Expected = '2'; Reference = $script:ADSBReference.LdapSigning
     }
     'Domain controller: LDAP server channel binding token requirements' = @{
-        Key = 'Services\NTDS\Parameters\LdapEnforceChannelBinding'; Type = 'Number'; Reference = $script:ADSBReference.LdapChannelBinding
+        Key = 'Services\NTDS\Parameters\LdapEnforceChannelBinding'; Type = 'Number'; Expected = '2'; Reference = $script:ADSBReference.LdapChannelBinding
     }
     'Microsoft network server: Digitally sign communications (always)' = @{
-        Key = 'Services\LanManServer\Parameters\RequireSecuritySignature'; Type = 'Boolean'; Reference = $script:ADSBReference.SmbSigning
+        Key = 'Services\LanManServer\Parameters\RequireSecuritySignature'; Type = 'Boolean'; Expected = '1'; Reference = $script:ADSBReference.SmbSigning
     }
     'Microsoft network client: Digitally sign communications (always)' = @{
-        Key = 'Services\LanmanWorkstation\Parameters\RequireSecuritySignature'; Type = 'Boolean'; Reference = $script:ADSBReference.SmbClientSigning
+        Key = 'Services\LanmanWorkstation\Parameters\RequireSecuritySignature'; Type = 'Boolean'; Expected = '1'; Reference = $script:ADSBReference.SmbClientSigning
     }
     'Network security: Restrict NTLM: Incoming NTLM traffic' = @{
         Key = 'Control\Lsa\MSV1_0\RestrictReceivingNTLMTraffic'; Type = 'Number'; Reference = $script:ADSBReference.NtlmIncoming
     }
     'Network security: Restrict NTLM: Audit Incoming NTLM traffic' = @{
-        Key = 'Control\Lsa\MSV1_0\AuditReceivingNTLMTraffic'; Type = 'Number'; Reference = $script:ADSBReference.NtlmIncoming
+        Key = 'Control\Lsa\MSV1_0\AuditReceivingNTLMTraffic'; Type = 'Number'; Reference = $script:ADSBReference.NtlmAudit
     }
     'Network security: Restrict NTLM: Add server exceptions in this domain' = @{
-        Key = 'Services\Netlogon\Parameters\DCAllowedNTLMServers'; Type = 'List'; Reference = $script:ADSBReference.NtlmDomain
+        Key = 'Services\Netlogon\Parameters\DCAllowedNTLMServers'; Type = 'List'; Reference = $script:ADSBReference.NtlmExceptions
     }
     'Network security: Do not store LAN Manager hash value on next password change' = @{
-        Key = 'Control\Lsa\NoLMHash'; Type = 'Boolean'; Reference = $script:ADSBReference.LanManagerHash
+        Key = 'Control\Lsa\NoLMHash'; Type = 'Boolean'; Expected = '1'; Reference = $script:ADSBReference.LanManagerHash
     }
     'Network security: LAN Manager authentication level' = @{
-        Key = 'Control\Lsa\LmCompatibilityLevel'; Type = 'Number'; Reference = $script:ADSBReference.LanManagerLevel
+        Key = 'Control\Lsa\LmCompatibilityLevel'; Type = 'Number'; Expected = '5'; Reference = $script:ADSBReference.LanManagerLevel
     }
 }
 

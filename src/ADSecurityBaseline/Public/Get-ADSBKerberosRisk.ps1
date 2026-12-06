@@ -22,8 +22,13 @@ function Get-ADSBKerberosRisk {
                 if ($types -band 0x2) { 'DES_CBC_MD5' }
                 if ($types -band 0x4) { 'RC4' }
             )
-            $detail = 'msDS-SupportedEncryptionTypes includes {0} (stored mask 0x{1:X}).' -f ($weakTypes -join ', '), $types
-            Get-ADSBResult -Check KerberosRisk -Severity Review -ObjectName $name -DistinguishedName $dn -Detail $detail -Reference $script:ADSBReference.KerberosRc4
+            $severity = 'Information'
+            $detail = 'msDS-SupportedEncryptionTypes includes {0} next to AES (stored mask 0x{1:X}).' -f ($weakTypes -join ', '), $types
+            if (($types -band 0x18) -eq 0) {
+                $severity = 'High'
+                $detail = 'msDS-SupportedEncryptionTypes offers only {0} (stored mask 0x{1:X}).' -f ($weakTypes -join ', '), $types
+            }
+            Get-ADSBResult -Check KerberosRisk -Severity $severity -ObjectName $name -DistinguishedName $dn -Detail $detail -Reference $script:ADSBReference.KerberosRc4
         }
         elseif ($hasSpn -and $types -eq 0) {
             $detail = 'SPN-bearing account has an unset or zero msDS-SupportedEncryptionTypes value. Review the KDC fallback configuration.'

@@ -54,13 +54,29 @@ function Get-ADSBGpoSetting {
             foreach ($record in $matchingRecords) {
                 try {
                     $value = Get-ADSBGpoPolicyValue -Record $record -Type $mapping.Type -Namespaces $namespaces
+                    $severity = 'Information'
                     $status = 'Configured'
                     $detail = "${policy}: Configured ($value)."
                     if ($value -in 'Not defined', 'Not configured') {
                         $status = 'Not configured'
                         $detail = "${policy}: Not configured in the report."
                     }
-                    Get-ADSBResult -Check GpoSetting -Severity Information -Status $status -ObjectName $gpoName -Detail $detail -Reference $mapping.Reference
+                    elseif ($mapping.Expected) {
+                        $comparable = $value
+                        if ($mapping.Type -eq 'Boolean') {
+                            $comparable = $value -replace '^true$', '1' -replace '^false$', '0'
+                        }
+                        if ($comparable -eq $mapping.Expected) {
+                            $status = 'Compliant'
+                            $detail = "${policy}: Compliant ($value)."
+                        }
+                        else {
+                            $status = 'Deviates'
+                            $severity = 'Review'
+                            $detail = "${policy}: Deviates ($value). Expected value: $($mapping.Expected)."
+                        }
+                    }
+                    Get-ADSBResult -Check GpoSetting -Severity $severity -Status $status -ObjectName $gpoName -Detail $detail -Reference $mapping.Reference
                 }
                 catch {
                     Get-ADSBResult -Check GpoSetting -Severity Error -Status Error -ObjectName $gpoName -Detail "${policy}: $($_.Exception.Message)" -Reference $mapping.Reference

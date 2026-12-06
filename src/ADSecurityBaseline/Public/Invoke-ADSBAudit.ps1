@@ -13,6 +13,11 @@ function Invoke-ADSBAudit {
         [ValidateScript({ $_ -gt [timespan]::Zero })]
         [timespan]$InactiveTimeSpan = [timespan]::FromDays(90),
 
+        [ValidateScript({ $_.Trustee -and $_.DistinguishedName -and $_.Right })]
+        [object[]]$Exclusion,
+
+        [switch]$NoDefaultExclusion,
+
         [switch]$UseOutputPath
     )
 
@@ -80,7 +85,14 @@ function Invoke-ADSBAudit {
                 'KerberosRisk'          { Get-ADSBKerberosRisk -ErrorAction Stop }
                 'Delegation'            { Get-ADSBDelegation -ErrorAction Stop }
                 'AccountHygiene'        { Get-ADSBAccountHygiene -InactiveTimeSpan $InactiveTimeSpan -ErrorAction Stop }
-                'DangerousAcl'          { Get-ADSBDangerousAcl -ErrorAction Stop }
+                'DangerousAcl' {
+                    if ($Exclusion) {
+                        Get-ADSBDangerousAcl -Exclusion $Exclusion -NoDefaultExclusion:$NoDefaultExclusion -ErrorAction Stop
+                    }
+                    else {
+                        Get-ADSBDangerousAcl -NoDefaultExclusion:$NoDefaultExclusion -ErrorAction Stop
+                    }
+                }
                 'LapsCoverage'          { Get-ADSBLapsCoverage -ErrorAction Stop }
                 'GpoSetting'            { Get-ADSBGpoSetting -Domain $domain -ErrorAction Stop }
             })

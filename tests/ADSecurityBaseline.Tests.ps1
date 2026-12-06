@@ -63,16 +63,19 @@ Describe 'Audit checks' {
         $script:stale = Get-TestAccount -Name 'Former operator' -Rid 1103
         $script:stale.adminCount = 1
         $script:review.adminCount = 1
-        Mock -CommandName Get-ADGroupMember -ModuleName ADSecurityBaseline -MockWith { $script:review; $script:protected; $script:disabled } -ParameterFilter { $Identity -eq $script:privGroup.DistinguishedName }
+        $script:dc = Get-TestAccount -Name 'DC01' -Rid 1000 -Class computer -Uac 0x82000
+        Mock -CommandName Get-ADGroupMember -ModuleName ADSecurityBaseline -MockWith { $script:review; $script:protected; $script:disabled; $script:dc } -ParameterFilter { $Identity -eq $script:privGroup.DistinguishedName }
         Mock -CommandName Get-ADGroupMember -ModuleName ADSecurityBaseline -MockWith { $script:protected } -ParameterFilter { $Identity -eq $script:protectedGroup.DistinguishedName }
         Mock -CommandName Get-ADUser -ModuleName ADSecurityBaseline -MockWith { $script:review; $script:protected; $script:disabled } -ParameterFilter { $Filter -eq '*' }
         Mock -CommandName Get-ADUser -ModuleName ADSecurityBaseline -MockWith { $script:stale; $script:review } -ParameterFilter { $LDAPFilter -eq '(adminCount=*)' }
+        Mock -CommandName Get-ADComputer -ModuleName ADSecurityBaseline -MockWith { $script:dc } -ParameterFilter { $Filter -eq '*' }
 
         $rows = @(Get-ADSBPrivilegedGroupMember)
-        $rows | Should -HaveCount 5
-        @($rows | Where-Object Severity -eq 'Information') | Should -HaveCount 3
+        $rows | Should -HaveCount 6
+        @($rows | Where-Object Severity -eq 'Information') | Should -HaveCount 4
         ($rows | Where-Object Severity -eq 'Review').ObjectName | Should -Be @('Operator', 'Former operator')
         ($rows | Where-Object Severity -eq 'Review').Reference | Should -Match '^https://learn\.microsoft\.com/'
+        @($rows | Where-Object { $_.ObjectName -eq 'DC01' -and $_.Severity -eq 'Review' }) | Should -BeNullOrEmpty
         Should -Invoke -CommandName Get-ADGroupMember -ModuleName ADSecurityBaseline -Times 2 -Exactly -ParameterFilter { $Recursive -and $Server -eq 'contoso.com' }
     }
 
@@ -101,18 +104,29 @@ Describe 'Audit checks' {
         $script:aes = Get-TestAccount -Name 'AES' -Rid 1123 -Class computer
         $script:aes.servicePrincipalName = 'host/example.com'
         $script:aes.'msDS-SupportedEncryptionTypes' = 0x18
-        Mock -CommandName Get-ADUser -ModuleName ADSecurityBaseline -MockWith { $script:weak; $script:unset; Get-TestAccount -Name 'No SPN' -Rid 1124 } -ParameterFilter { $Filter -eq '*' }
-        Mock -CommandName Get-ADComputer -ModuleName ADSecurityBaseline -MockWith { $script:zero; $script:aes } -ParameterFilter { $Filter -eq '*' }
+        $script:legacy = Get-TestAccount -Name 'Legacy' -Rid 1125
+        $script:legacy.'msDS-SupportedEncryptionTypes' = 0x3
+        $script:rc4Aes = Get-TestAccount -Name 'RC4 and AES' -Rid 1126 -Class computer
+        $script:rc4Aes.'msDS-SupportedEncryptionTypes' = 0x1C
+        Mock -CommandName Get-ADUser -ModuleName ADSecurityBaseline -MockWith { $script:weak; $script:unset; $script:legacy; Get-TestAccount -Name 'No SPN' -Rid 1124 } -ParameterFilter { $Filter -eq '*' }
+        Mock -CommandName Get-ADComputer -ModuleName ADSecurityBaseline -MockWith { $script:zero; $script:aes; $script:rc4Aes } -ParameterFilter { $Filter -eq '*' }
         Mock -CommandName Get-ADUser -ModuleName ADSecurityBaseline -MockWith {
             [pscustomobject]@{ Name = 'krbtgt'; DistinguishedName = 'CN=krbtgt,DC=contoso,DC=com'; pwdLastSet = [datetime]::UtcNow.AddDays(-31).AddHours(-1).ToFileTimeUtc() }
         } -ParameterFilter { $LDAPFilter -eq '(sAMAccountName=krbtgt)' }
 
         $rows = @(Get-ADSBKerberosRisk)
-        $rows | Should -HaveCount 7
+        $rows | Should -HaveCount 9
         @($rows | Where-Object Detail -like 'Kerberos service tickets can be issued*') | Should -HaveCount 2
         @($rows | Where-Object Detail -like '*unset or zero*') | Should -HaveCount 2
-        ($rows | Where-Object Severity -eq 'High').Detail | Should -Match 'DONT_REQUIRE_PREAUTH'
-        ($rows | Where-Object Detail -like '*stored mask*').Detail | Should -Match 'DES_CBC_CRC, DES_CBC_MD5, RC4'
+        ($rows | Where-Object Severity -eq 'High').ObjectName | Should -Be @('Service', 'Legacy')
+        ($rows | Where-Object { $_.Severity -eq 'High' -and $_.ObjectName -eq 'Service' }).Detail | Should -Match 'DONT_REQUIRE_PREAUTH'
+        ($rows | Where-Object { $_.ObjectName -eq 'Legacy' }).Detail | Should -Match 'only DES_CBC_CRC, DES_CBC_MD5'
+        ($rows | Where-Object { $_.ObjectName -eq 'Legacy' }).Severity | Should -Be 'High'
+        $withAes = @($rows | Where-Object { $_.ObjectName -in 'RC4 and AES' } )
+        $withAes | Should -HaveCount 1
+        $withAes[0].Severity | Should -Be 'Information'
+        $withAes[0].Detail | Should -Match 'RC4 next to AES'
+        ($rows | Where-Object { $_.ObjectName -eq 'Service' -and $_.Detail -like '*stored mask*' }).Severity | Should -Be 'Information'
         ($rows | Where-Object ObjectName -eq 'krbtgt').Detail | Should -Match '31 days'
         @($rows | Where-Object ObjectName -in @('No SPN', 'AES')) | Should -BeNullOrEmpty
     }
@@ -139,7 +153,7 @@ Describe 'Audit checks' {
             Get-TestAccount -Name 'Read-only DC' -Rid 1136 -Class computer -Uac 0x81000
         }
         Mock -CommandName Get-ADDomainController -ModuleName ADSecurityBaseline -MockWith { [pscustomobject]@{ Name = 'Read-only DC' } }
-        Mock -CommandName Get-ADGroupMember -ModuleName ADSecurityBaseline -MockWith { $script:operator; $script:sensitive }
+        Mock -CommandName Get-ADGroupMember -ModuleName ADSecurityBaseline -MockWith { $script:operator; $script:sensitive; Get-TestAccount -Name 'Writable DC' -Rid 1135 -Class computer -Uac 0x82000 }
 
         $rows = @(Get-ADSBDelegation)
         $rows | Should -HaveCount 5
@@ -222,7 +236,7 @@ Describe 'Audit checks' {
             @{ Trustee = $allowed.Value; DistinguishedName = $script:privGroup.DistinguishedName; Right = 'WriteDacl' }
             @{ Trustee = $denied.Value; DistinguishedName = "CN=AdminSDHolder,CN=System,$($script:domain.DistinguishedName)"; Right = 'GenericAll' }
         )
-        $rows = @(Get-ADSBDangerousAcl -Exclusion $exclusions)
+        $rows = @(Get-ADSBDangerousAcl -Exclusion $exclusions -NoDefaultExclusion)
         $rows | Should -HaveCount 9
         foreach ($right in 'WriteDacl', 'WriteOwner', 'GenericWrite', 'DS-Replication-Get-Changes', 'DS-Replication-Get-Changes-All', 'User-Force-Change-Password') {
             @($rows | Where-Object DistinguishedName -eq $script:domain.DistinguishedName | Where-Object Detail -like "$right.*") | Should -HaveCount 1
@@ -234,6 +248,24 @@ Describe 'Audit checks' {
         Should -Invoke -CommandName Get-Acl -ModuleName ADSecurityBaseline -Exactly -Times 1 -ParameterFilter { $LiteralPath -eq "AD:\$($script:privGroup.DistinguishedName)" }
     }
 
+    It 'skips the default trustees unless asked to report them' {
+        $script:defaultAcl = [System.DirectoryServices.ActiveDirectorySecurity]::new()
+        $sids = 'S-1-5-18', 'S-1-5-9', 'S-1-5-32-544', 'S-1-5-21-1-2-3-512', 'S-1-5-21-1-2-3-516', 'S-1-5-21-1-2-3-519'
+        foreach ($sid in $sids) {
+            $trustee = [System.Security.Principal.SecurityIdentifier]::new($sid)
+            $script:defaultAcl.AddAccessRule([System.DirectoryServices.ActiveDirectoryAccessRule]::new($trustee, 'GenericAll', 'Allow'))
+        }
+        $other = [System.Security.Principal.SecurityIdentifier]::new('S-1-5-21-1-2-3-1170')
+        $script:defaultAcl.AddAccessRule([System.DirectoryServices.ActiveDirectoryAccessRule]::new($other, 'WriteDacl', 'Allow'))
+        Mock -CommandName Get-PSDrive -ModuleName ADSecurityBaseline -MockWith { [pscustomobject]@{ Name = 'AD' } }
+        Mock -CommandName Get-Acl -ModuleName ADSecurityBaseline -MockWith { $script:defaultAcl }
+
+        $rows = @(Get-ADSBDangerousAcl)
+        $rows | Should -HaveCount 3
+        $rows.Detail | Should -Match '^WriteDacl\. Trustee S-1-5-21-1-2-3-1170'
+        @(Get-ADSBDangerousAcl -NoDefaultExclusion) | Should -HaveCount 21
+    }
+
     It 'reports unreadable ACLs and inspects the remaining targets' {
         $script:allAcl = [System.DirectoryServices.ActiveDirectorySecurity]::new()
         $trustee = [System.Security.Principal.SecurityIdentifier]::new('S-1-5-32-544')
@@ -242,7 +274,7 @@ Describe 'Audit checks' {
         Mock -CommandName Get-Acl -ModuleName ADSecurityBaseline -MockWith { $script:allAcl }
         Mock -CommandName Get-Acl -ModuleName ADSecurityBaseline -MockWith { throw 'Access denied.' } -ParameterFilter { $LiteralPath -eq 'AD:\DC=contoso,DC=com' }
 
-        $rows = @(Get-ADSBDangerousAcl)
+        $rows = @(Get-ADSBDangerousAcl -NoDefaultExclusion)
         $rows | Should -HaveCount 3
         $rows[0].Status | Should -Be 'Unreadable'
         $rows[0].DistinguishedName | Should -Be $script:domain.DistinguishedName
@@ -271,23 +303,23 @@ Describe 'GPO security settings' {
         $rows = @(Get-ADSBGpoSetting -Domain 'contoso.com')
         $rows | Should -HaveCount 18
         $configuredRows = @($rows | Where-Object ObjectName -eq 'Computer security & review')
-        $configuredRows.Status | Should -Be (@('Configured') * 9)
-        $configuredRows.Severity | Should -Be (@('Information') * 9)
+        $configuredRows.Status | Should -Be @('Compliant', 'Deviates', 'Deviates', 'Compliant', 'Configured', 'Configured', 'Configured', 'Compliant', 'Compliant')
+        $configuredRows.Severity | Should -Be @('Information', 'Review', 'Review', 'Information', 'Information', 'Information', 'Information', 'Information', 'Information')
         $configuredRows.Detail | Should -Be @(
-            'Domain controller: LDAP server signing requirements: Configured (2).'
-            'Domain controller: LDAP server channel binding token requirements: Configured (0).'
-            'Microsoft network server: Digitally sign communications (always): Configured (0).'
-            'Microsoft network client: Digitally sign communications (always): Configured (true).'
+            'Domain controller: LDAP server signing requirements: Compliant (2).'
+            'Domain controller: LDAP server channel binding token requirements: Deviates (0). Expected value: 2.'
+            'Microsoft network server: Digitally sign communications (always): Deviates (0). Expected value: 1.'
+            'Microsoft network client: Digitally sign communications (always): Compliant (true).'
             'Network security: Restrict NTLM: Incoming NTLM traffic: Configured (1).'
             'Network security: Restrict NTLM: Audit Incoming NTLM traffic: Configured (2).'
             'Network security: Restrict NTLM: Add server exceptions in this domain: Configured (example.com, contoso.com).'
-            'Network security: Do not store LAN Manager hash value on next password change: Configured (1).'
-            'Network security: LAN Manager authentication level: Configured (5).'
+            'Network security: Do not store LAN Manager hash value on next password change: Compliant (1).'
+            'Network security: LAN Manager authentication level: Compliant (5).'
         )
         $absentRows = @($rows | Where-Object ObjectName -eq 'Account policy only')
         $absentRows.Status | Should -Be (@('Not configured') * 9)
         $absentRows.Severity | Should -Be (@('Information') * 9)
-        $absentRows.Detail | Should -Be ($configuredRows.Detail -replace 'Configured \(.+\)\.$', 'Not configured in the report.')
+        $absentRows.Detail | Should -Be ($configuredRows.Detail -replace '(Configured|Compliant|Deviates) \(.+\)\.( Expected value: \d\.)?$', 'Not configured in the report.')
         Should -Invoke -CommandName Get-GPOReport -ModuleName ADSecurityBaseline -Exactly -Times 1 -ParameterFilter { $All -and $ReportType -eq 'Xml' -and $Domain -eq 'contoso.com' }
     }
 
@@ -450,6 +482,15 @@ Describe 'Audit reporting' {
         $metadata.Checks.Delegation.RowCount | Should -Be 0
         @(Get-ChildItem -LiteralPath $output -Filter '*.csv') | Should -HaveCount 4
         Get-Content -LiteralPath "$output/summary.html" -Raw | Should -Match '&lt;unavailable&gt;'
+    }
+
+    It 'passes exclusions and the default-exclusion switch to the ACL check' {
+        Mock -CommandName Get-ADSBDangerousAcl -ModuleName ADSecurityBaseline -MockWith {}
+        $exclusion = @{ Trustee = 'S-1-5-21-1-2-3-1100'; DistinguishedName = 'DC=contoso,DC=com'; Right = 'WriteDacl' }
+        $null = Invoke-ADSBAudit -Check DangerousAcl -OutputPath (Join-Path -Path $TestDrive -ChildPath 'acl') -UseOutputPath -Exclusion $exclusion -NoDefaultExclusion
+        Should -Invoke -CommandName Get-ADSBDangerousAcl -ModuleName ADSecurityBaseline -Exactly -Times 1 -ParameterFilter {
+            $NoDefaultExclusion -and $Exclusion.Count -eq 1 -and $Exclusion[0].Right -eq 'WriteDacl'
+        }
     }
 
     It 'rejects non-filesystem output before reading directory data' {

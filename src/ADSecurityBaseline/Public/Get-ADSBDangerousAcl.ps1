@@ -2,7 +2,9 @@ function Get-ADSBDangerousAcl {
     [CmdletBinding()]
     param(
         [ValidateScript({ $_.Trustee -and $_.DistinguishedName -and $_.Right })]
-        [object[]]$Exclusion
+        [object[]]$Exclusion,
+
+        [switch]$NoDefaultExclusion
     )
 
     $domain = Get-ADSBLocalDomain
@@ -17,6 +19,23 @@ function Get-ADSBDangerousAcl {
         Get-ADSBPrivilegedGroup -Domain $domain -RootDomain $root
     )
 
+    # Default trustees of the domain root, AdminSDHolder and the privileged groups: SYSTEM, Enterprise Domain
+    # Controllers, BUILTIN\Administrators, Domain Admins, Domain Controllers and Enterprise Admins.
+    $defaultTrustee = @{}
+    if (-not $NoDefaultExclusion) {
+        $defaultSids = @(
+            'S-1-5-18'
+            'S-1-5-9'
+            'S-1-5-32-544'
+            "$($domain.DomainSID)-512"
+            "$($domain.DomainSID)-516"
+            "$($root.DomainSID)-519"
+        )
+        foreach ($sid in $defaultSids) {
+            $defaultTrustee[$sid] = $true
+        }
+    }
+
     foreach ($target in $targets) {
         # The AD: provider path is documented at https://learn.microsoft.com/en-us/previous-versions/windows/it-pro/windows-server-2008-r2-and-2008/dd378932(v=ws.10)
         try {
@@ -30,7 +49,7 @@ function Get-ADSBDangerousAcl {
         }
         foreach ($ace in $rules) {
             $trustee = $ace.IdentityReference.Value
-            if ($ace.AccessControlType -ne 'Allow') {
+            if ($ace.AccessControlType -ne 'Allow' -or $defaultTrustee.ContainsKey($trustee)) {
                 continue
             }
 

@@ -32,7 +32,7 @@ function Get-ADSBDelegation {
             $detail = 'Resource-based constrained delegation security descriptor is present.'
             Get-ADSBResult -Check Delegation -Severity Review -ObjectName $name -DistinguishedName $dn -Detail $detail -Reference $script:ADSBReference.ResourceBased
         }
-        if ($null -ne $uac -and -not ($uac -band 0x100000) -and $privileged.ContainsKey([string]$account.SID)) {
+        if ($account.ObjectClass -ne 'computer' -and $null -ne $uac -and -not ($uac -band 0x100000) -and $privileged.ContainsKey([string]$account.SID)) {
             Get-ADSBResult -Check Delegation -Severity Review -ObjectName $name -DistinguishedName $dn -Detail 'Privileged account does not have NOT_DELEGATED set.' -Reference $script:ADSBReference.Uac
         }
     }

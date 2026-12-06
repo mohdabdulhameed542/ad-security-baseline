@@ -18,7 +18,7 @@ function Get-ADSBPrivilegedGroupMember {
     foreach ($account in Get-ADSBAccount -Domain $domain -Properties userAccountControl) {
         $sid = [string]$account.SID
         $uac = $account.userAccountControl
-        if ($privileged.ContainsKey($sid) -and $null -ne $uac -and -not ($uac -band 0x2) -and -not $protected.ContainsKey($sid)) {
+        if ($account.ObjectClass -ne 'computer' -and $privileged.ContainsKey($sid) -and $null -ne $uac -and -not ($uac -band 0x2) -and -not $protected.ContainsKey($sid)) {
             $detail = 'Enabled privileged account outside Protected Users. Review eligibility before changing membership.'
             Get-ADSBResult -Check PrivilegedGroupMember -Severity Review -ObjectName $account.Name -DistinguishedName $account.DistinguishedName -Detail $detail -Reference $script:ADSBReference.ProtectedUsers
         }
