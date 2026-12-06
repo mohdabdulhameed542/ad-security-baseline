@@ -46,16 +46,20 @@ jobs:
           ./build/Invoke-Checks.ps1 -RequireRsat:$rsatAvailable
 
   pwsh-7-4:
-    runs-on: ubuntu-latest
-    container:
-      image: mcr.microsoft.com/powershell:7.4-ubuntu-22.04
+    runs-on: windows-latest
     steps:
       - uses: actions/checkout@v7
-      - name: Install check dependencies
+      - name: Install PowerShell 7.4 and check dependencies
         shell: pwsh
         run: |
+          $zip = Join-Path $env:RUNNER_TEMP 'pwsh74.zip'
+          Invoke-WebRequest -Uri 'https://github.com/PowerShell/PowerShell/releases/download/v7.4.6/PowerShell-7.4.6-win-x64.zip' -OutFile $zip
+          Expand-Archive -Path $zip -DestinationPath (Join-Path $env:RUNNER_TEMP 'pwsh74')
           Install-Module -Name Pester -MinimumVersion 5.0.0 -Scope CurrentUser -Force -AllowClobber
           Install-Module -Name PSScriptAnalyzer -Scope CurrentUser -Force
       - name: Run checks in PowerShell 7.4
         shell: pwsh
-        run: ./build/Invoke-Checks.ps1
+        run: |
+          $pwsh74 = Join-Path $env:RUNNER_TEMP 'pwsh74/pwsh.exe'
+          & $pwsh74 -NoProfile -Command '$PSVersionTable.PSVersion.ToString(); ./build/Invoke-Checks.ps1'
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
