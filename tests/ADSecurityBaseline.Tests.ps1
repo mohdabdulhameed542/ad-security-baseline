@@ -92,7 +92,7 @@ Describe 'Audit checks' {
         Should -Invoke -CommandName Get-ADObject -ModuleName ADSecurityBaseline -Times 1 -Exactly -ParameterFilter { $Server -eq 'contoso.com' -and $SearchBase -eq 'DC=contoso,DC=com' -and $LDAPFilter -like '*\07\02\00\00*' }
     }
 
-    It 'reports Kerberos flags, service ticket exposure, stored weak bits, and krbtgt age' {
+    It 'reports Kerberos flags, service ticket exposure, stored weak bits, and krbtgt age found by RID 502 after a rename' {
         $script:weak = Get-TestAccount -Name 'Service' -Rid 1120 -Uac 0x400200
         $script:weak.servicePrincipalName = 'host/example.com'
         $script:weak.'msDS-SupportedEncryptionTypes' = 0x1F
@@ -111,8 +111,8 @@ Describe 'Audit checks' {
         Mock -CommandName Get-ADUser -ModuleName ADSecurityBaseline -MockWith { $script:weak; $script:unset; $script:legacy; Get-TestAccount -Name 'No SPN' -Rid 1124 } -ParameterFilter { $Filter -eq '*' }
         Mock -CommandName Get-ADComputer -ModuleName ADSecurityBaseline -MockWith { $script:zero; $script:aes; $script:rc4Aes } -ParameterFilter { $Filter -eq '*' }
         Mock -CommandName Get-ADUser -ModuleName ADSecurityBaseline -MockWith {
-            [pscustomobject]@{ Name = 'krbtgt'; DistinguishedName = 'CN=krbtgt,DC=contoso,DC=com'; pwdLastSet = [datetime]::UtcNow.AddDays(-31).AddHours(-1).ToFileTimeUtc() }
-        } -ParameterFilter { $LDAPFilter -eq '(sAMAccountName=krbtgt)' }
+            [pscustomobject]@{ Name = 'kdc-renamed'; DistinguishedName = 'CN=kdc-renamed,DC=contoso,DC=com'; pwdLastSet = [datetime]::UtcNow.AddDays(-31).AddHours(-1).ToFileTimeUtc() }
+        } -ParameterFilter { "$Identity" -eq 'S-1-5-21-1-2-3-502' }
 
         $rows = @(Get-ADSBKerberosRisk)
         $rows | Should -HaveCount 9
@@ -127,7 +127,7 @@ Describe 'Audit checks' {
         $withAes[0].Severity | Should -Be 'Information'
         $withAes[0].Detail | Should -Match 'RC4 next to AES'
         ($rows | Where-Object { $_.ObjectName -eq 'Service' -and $_.Detail -like '*stored mask*' }).Severity | Should -Be 'Information'
-        ($rows | Where-Object ObjectName -eq 'krbtgt').Detail | Should -Match '31 days'
+        ($rows | Where-Object ObjectName -eq 'kdc-renamed').Detail | Should -Match '31 days'
         @($rows | Where-Object ObjectName -in @('No SPN', 'AES')) | Should -BeNullOrEmpty
     }
 

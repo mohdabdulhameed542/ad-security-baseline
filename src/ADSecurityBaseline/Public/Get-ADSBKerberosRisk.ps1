@@ -36,7 +36,8 @@ function Get-ADSBKerberosRisk {
         }
     }
 
-    $krbtgt = Get-ADUser -LDAPFilter '(sAMAccountName=krbtgt)' -Properties pwdLastSet -Server $domain.PDCEmulator -ErrorAction Stop
+    # RID 502 finds the KDC service account even if it has been renamed.
+    $krbtgt = Get-ADUser -Identity "$($domain.DomainSID)-502" -Properties pwdLastSet -Server $domain.PDCEmulator -ErrorAction Stop
     if ($krbtgt -and $krbtgt.pwdLastSet -gt 0) {
         $lastSet = [datetime]::FromFileTimeUtc($krbtgt.pwdLastSet)
         $age = [math]::Floor(([datetime]::UtcNow - $lastSet).TotalDays)

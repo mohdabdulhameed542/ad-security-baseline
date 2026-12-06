@@ -24,7 +24,7 @@ function global:Get-ADGroupMember {
 
 function global:Get-ADUser {
     [CmdletBinding()]
-    param([string]$Filter, [string]$LDAPFilter, [string[]]$Properties, [string]$Server)
+    param([string]$Filter, [string]$LDAPFilter, [string]$Identity, [string[]]$Properties, [string]$Server)
     throw "Unmocked Get-ADUser ($($PSBoundParameters.Keys -join ', '))."
 }
 

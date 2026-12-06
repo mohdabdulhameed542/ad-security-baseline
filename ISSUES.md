@@ -7,7 +7,7 @@ Labels: `tests`, `good first issue`
 Display names are not unique in a domain, so two GPOs can share a name and carry different values.
 
 1. Add a synthetic fixture under `tests/fixtures/gpo/` with two `GPO` entries that share one `Name`.
-2. Assert that `Get-ADSBGpoSetting` returns a row set for each entry.
+2. Give the two entries different values for the same setting and assert that each exported row carries the value of the GPO whose GUID it names, not just that each GPO produces rows.
 
 ## Test an empty GPO inventory
 

@@ -46,4 +46,4 @@ By default, each run creates a directory such as `audit-results/contoso.com-2026
 
 - CI uses mocked directory and Group Policy commands. The command usage check compares calls against RSAT command metadata when the modules are installed.
 - Results depend on the caller's read permissions.
-- The GPO check reports computer settings per GPO using registry keys from the report XML. [Get-GPOReport](https://learn.microsoft.com/en-us/powershell/module/grouppolicy/get-gporeport)
+- The GPO check reports computer settings per GPO using registry keys from the report XML. A `Compliant` row describes that GPO's configured value, not the effective policy on a given computer. [Get-GPOReport](https://learn.microsoft.com/en-us/powershell/module/grouppolicy/get-gporeport)
