@@ -7,7 +7,6 @@ BeforeAll {
     }
     $script:privGroup = [pscustomobject]@{ Name = 'Renamed admin group'; DistinguishedName = 'CN=Renamed admin group,DC=contoso,DC=com' }
     $script:protectedGroup = [pscustomobject]@{ Name = 'Renamed protected group'; DistinguishedName = 'CN=Renamed protected group,DC=contoso,DC=com' }
-    $script:gpoXml = Get-Content -LiteralPath "$PSScriptRoot/fixtures/gpo.xml" -Raw
 
     function Get-TestAccount {
         param([string]$Name, [int]$Rid, [int]$Uac = 0x200, [string]$Class = 'user')
@@ -28,13 +27,17 @@ AfterAll {
 
 Describe 'RSAT runtime checks' {
     It 'reports the missing ActiveDirectory module before querying the domain' {
+        Mock -CommandName Get-Command -ModuleName ADSecurityBaseline -MockWith { throw 'Module unavailable.' } -ParameterFilter { $Name -eq 'ActiveDirectory\Get-ADDomain' }
         Mock -CommandName Get-Module -ModuleName ADSecurityBaseline -MockWith {} -ParameterFilter { $ListAvailable -and $Name -eq 'ActiveDirectory' }
         { Get-ADSBLapsCoverage } | Should -Throw '*ActiveDirectory RSAT module is required*'
     }
 
     It 'reports the missing GroupPolicy module before querying GPOs' {
+        Mock -CommandName Get-Command -ModuleName ADSecurityBaseline -MockWith { throw 'Module unavailable.' } -ParameterFilter { $Name -eq 'GroupPolicy\Get-GPOReport' }
         Mock -CommandName Get-Module -ModuleName ADSecurityBaseline -MockWith {} -ParameterFilter { $ListAvailable -and $Name -eq 'GroupPolicy' }
-        { Get-ADSBGpoSetting } | Should -Throw '*GroupPolicy RSAT module is required*'
+        $row = Get-ADSBGpoSetting
+        $row.Status | Should -Be 'Error'
+        $row.Detail | Should -Match 'GroupPolicy RSAT module is required'
     }
 }
 
@@ -86,7 +89,7 @@ Describe 'Audit checks' {
         Should -Invoke -CommandName Get-ADObject -ModuleName ADSecurityBaseline -Times 1 -Exactly -ParameterFilter { $Server -eq 'contoso.com' -and $SearchBase -eq 'DC=contoso,DC=com' -and $LDAPFilter -like '*\07\02\00\00*' }
     }
 
-    It 'reports Kerberos flags and stored weak bits, marks inferences, and reports krbtgt age' {
+    It 'reports Kerberos flags, service ticket exposure, stored weak bits, and krbtgt age' {
         $script:weak = Get-TestAccount -Name 'Service' -Rid 1120 -Uac 0x400200
         $script:weak.servicePrincipalName = 'host/example.com'
         $script:weak.'msDS-SupportedEncryptionTypes' = 0x1F
@@ -106,7 +109,7 @@ Describe 'Audit checks' {
 
         $rows = @(Get-ADSBKerberosRisk)
         $rows | Should -HaveCount 7
-        @($rows | Where-Object Detail -like 'Inference:*') | Should -HaveCount 2
+        @($rows | Where-Object Detail -like 'Kerberos service tickets can be issued*') | Should -HaveCount 2
         @($rows | Where-Object Detail -like '*unset or zero*') | Should -HaveCount 2
         ($rows | Where-Object Severity -eq 'High').Detail | Should -Match 'DONT_REQUIRE_PREAUTH'
         ($rows | Where-Object Detail -like '*stored mask*').Detail | Should -Match 'DES_CBC_CRC, DES_CBC_MD5, RC4'
@@ -186,11 +189,11 @@ Describe 'Audit checks' {
         $rows = @(Get-ADSBLapsCoverage)
         $rows | Should -HaveCount 1
         $rows[0].ObjectName | Should -Be 'Missing expiry'
-        $rows[0].Detail | Should -Match '^Inference:'
+        $rows[0].Detail | Should -Match '^Neither LAPS expiration attribute was visible'
         Should -Invoke -CommandName Get-ADComputer -ModuleName ADSecurityBaseline -Exactly -Times 0 -ParameterFilter { $Properties }
     }
 
-    It 'checks three ACL target types and reports matching allows for unlisted SIDs' {
+    It 'checks three ACL target types and applies exclusions only to the full trustee, target and right match' {
         $script:acl = [System.DirectoryServices.ActiveDirectorySecurity]::new()
         $other = [System.Security.Principal.SecurityIdentifier]::new('S-1-5-21-1-2-3-1160')
         $allowed = [System.Security.Principal.SecurityIdentifier]::new('S-1-5-32-544')
@@ -200,65 +203,151 @@ Describe 'Audit checks' {
         }
         $script:acl.AddAccessRule([System.DirectoryServices.ActiveDirectoryAccessRule]::new($allowed, 'GenericAll', 'Allow'))
         $script:acl.AddAccessRule([System.DirectoryServices.ActiveDirectoryAccessRule]::new($denied, 'GenericAll', 'Deny'))
-        foreach ($guid in '1131f6aa-9c07-11d1-f79f-00c04fc2dcd2', '1131f6ad-9c07-11d1-f79f-00c04fc2dcd2', '00299570-246d-11d0-a768-00aa006e0529') {
+        $extendedRights = InModuleScope ADSecurityBaseline { $script:ADSBExtendedRight.Keys }
+        foreach ($guid in $extendedRights) {
             $script:acl.AddAccessRule([System.DirectoryServices.ActiveDirectoryAccessRule]::new($other, 'ExtendedRight', 'Allow', [guid]$guid))
         }
         $script:allAcl = [System.DirectoryServices.ActiveDirectorySecurity]::new()
         $script:allAcl.AddAccessRule([System.DirectoryServices.ActiveDirectoryAccessRule]::new($other, 'GenericAll', 'Allow'))
+        $script:allAcl.AddAccessRule([System.DirectoryServices.ActiveDirectoryAccessRule]::new($allowed, 'GenericAll', 'Allow'))
+        $script:groupAcl = [System.DirectoryServices.ActiveDirectorySecurity]::new()
+        $script:groupAcl.AddAccessRule([System.DirectoryServices.ActiveDirectoryAccessRule]::new($allowed, 'WriteOwner', 'Allow'))
         Mock -CommandName Get-PSDrive -ModuleName ADSecurityBaseline -MockWith { [pscustomobject]@{ Name = 'AD' } }
-        Mock -CommandName Get-Acl -ModuleName ADSecurityBaseline -MockWith { [System.DirectoryServices.ActiveDirectorySecurity]::new() }
+        Mock -CommandName Get-Acl -ModuleName ADSecurityBaseline -MockWith { $script:groupAcl }
         Mock -CommandName Get-Acl -ModuleName ADSecurityBaseline -MockWith { $script:acl } -ParameterFilter { $LiteralPath -eq 'AD:\DC=contoso,DC=com' }
         Mock -CommandName Get-Acl -ModuleName ADSecurityBaseline -MockWith { $script:allAcl } -ParameterFilter { $LiteralPath -like 'AD:\CN=AdminSDHolder,*' }
 
-        $rows = @(Get-ADSBDangerousAcl)
-        $rows | Should -HaveCount 7
-        foreach ($right in 'WriteDacl', 'WriteOwner', 'GenericWrite', 'GenericAll', 'DS-Replication-Get-Changes', 'DS-Replication-Get-Changes-All', 'User-Force-Change-Password') {
-            @($rows | Where-Object Detail -like "$right.*") | Should -HaveCount 1
+        $exclusions = @(
+            @{ Trustee = $allowed.Value; DistinguishedName = $script:domain.DistinguishedName; Right = 'GenericAll' }
+            @{ Trustee = $allowed.Value; DistinguishedName = $script:privGroup.DistinguishedName; Right = 'WriteDacl' }
+            @{ Trustee = $denied.Value; DistinguishedName = "CN=AdminSDHolder,CN=System,$($script:domain.DistinguishedName)"; Right = 'GenericAll' }
+        )
+        $rows = @(Get-ADSBDangerousAcl -Exclusion $exclusions)
+        $rows | Should -HaveCount 9
+        foreach ($right in 'WriteDacl', 'WriteOwner', 'GenericWrite', 'DS-Replication-Get-Changes', 'DS-Replication-Get-Changes-All', 'User-Force-Change-Password') {
+            @($rows | Where-Object DistinguishedName -eq $script:domain.DistinguishedName | Where-Object Detail -like "$right.*") | Should -HaveCount 1
         }
+        @($rows | Where-Object Detail -like 'GenericAll.*').ObjectName | Should -Be @('AdminSDHolder', 'AdminSDHolder')
+        ($rows | Where-Object ObjectName -eq $script:privGroup.Name).Detail | Should -Match '^WriteOwner\. Trustee S-1-5-32-544'
         ($rows | Where-Object Detail -like 'User-Force-Change-Password.*').Reference | Should -Match 'r-user-force-change-password$'
         Should -Invoke -CommandName Get-Acl -ModuleName ADSecurityBaseline -Exactly -Times 3
         Should -Invoke -CommandName Get-Acl -ModuleName ADSecurityBaseline -Exactly -Times 1 -ParameterFilter { $LiteralPath -eq "AD:\$($script:privGroup.DistinguishedName)" }
     }
 
-    It 'parses namespaced GPO XML, matches exact computer policy names and reports missing settings per GPO' {
-        Mock -CommandName Get-GPOReport -ModuleName ADSecurityBaseline -MockWith { $script:gpoXml }
-        $rows = @(Get-ADSBGpoSetting)
-        $rows | Should -HaveCount 18
-        $first = $rows | Where-Object ObjectName -eq 'Computer security & review'
-        ($first | Where-Object Detail -like '*signing requirements:*').Detail | Should -Match 'Configured \(2\)'
-        ($first | Where-Object Detail -like '*channel binding token requirements:*').Detail | Should -Match 'Configured \(0\)'
-        ($first | Where-Object Detail -like '*network server:*').Detail | Should -Match 'Configured \(false\)'
-        ($first | Where-Object Detail -like '*network client:*').Detail | Should -Match 'Not configured'
-        ($first | Where-Object Detail -like '*Incoming NTLM traffic:*' | Where-Object Detail -NotLike '*Audit Incoming*').Detail | Should -Match 'Not configured'
-        ($first | Where-Object Detail -like '*Add server exceptions*').Detail | Should -Match 'example\.com, contoso\.com'
-        ($first | Where-Object Detail -like '*hash value*').Detail | Should -Match 'Not configured'
-        ($first | Where-Object Detail -like '*authentication level*').Detail | Should -Match 'Setting value unavailable'
-        @($rows | Where-Object ObjectName -eq 'Empty computer policy' | Where-Object Detail -like '*Not configured*') | Should -HaveCount 9
-        Should -Invoke -CommandName Get-GPOReport -ModuleName ADSecurityBaseline -Exactly -Times 1 -ParameterFilter { $All -and $ReportType -eq 'Xml' }
+    It 'reports unreadable ACLs and inspects the remaining targets' {
+        $script:allAcl = [System.DirectoryServices.ActiveDirectorySecurity]::new()
+        $trustee = [System.Security.Principal.SecurityIdentifier]::new('S-1-5-32-544')
+        $script:allAcl.AddAccessRule([System.DirectoryServices.ActiveDirectoryAccessRule]::new($trustee, 'GenericAll', 'Allow'))
+        Mock -CommandName Get-PSDrive -ModuleName ADSecurityBaseline -MockWith { [pscustomobject]@{ Name = 'AD' } }
+        Mock -CommandName Get-Acl -ModuleName ADSecurityBaseline -MockWith { $script:allAcl }
+        Mock -CommandName Get-Acl -ModuleName ADSecurityBaseline -MockWith { throw 'Access denied.' } -ParameterFilter { $LiteralPath -eq 'AD:\DC=contoso,DC=com' }
+
+        $rows = @(Get-ADSBDangerousAcl)
+        $rows | Should -HaveCount 3
+        $rows[0].Status | Should -Be 'Unreadable'
+        $rows[0].DistinguishedName | Should -Be $script:domain.DistinguishedName
+        $rows[0].Detail | Should -Match 'Access denied'
+        $rows[1].Detail | Should -Match '^GenericAll'
+        $rows[2].Detail | Should -Match '^GenericAll'
+    }
+}
+
+Describe 'GPO security settings' {
+    BeforeAll {
+        $script:configured = Get-Content -LiteralPath "$PSScriptRoot/fixtures/gpo/configured.xml" -Raw
+        $script:absent = Get-Content -LiteralPath "$PSScriptRoot/fixtures/gpo/absent.xml" -Raw
+        $script:malformedValues = Get-Content -LiteralPath "$PSScriptRoot/fixtures/gpo/malformed-values.xml" -Raw
+        $script:malformedReport = Get-Content -LiteralPath "$PSScriptRoot/fixtures/gpo/malformed.xml" -Raw
     }
 
-    It 'rejects malformed GPO XML' {
-        Mock -CommandName Get-GPOReport -ModuleName ADSecurityBaseline -MockWith { '<GPOs>' }
-        { Get-ADSBGpoSetting } | Should -Throw
+    BeforeEach {
+        Mock -CommandName Test-ADSBDependency -ModuleName ADSecurityBaseline -MockWith {}
+    }
+
+    It 'reports all nine settings by registry key across a multi-GPO report' {
+        $script:gpoXml = '<GPOs>' + ($script:configured -replace '<\?xml[^?]+\?>') +
+            ($script:absent -replace '<\?xml[^?]+\?>') + '</GPOs>'
+        Mock -CommandName Get-GPOReport -ModuleName ADSecurityBaseline -MockWith { $script:gpoXml }
+        $rows = @(Get-ADSBGpoSetting -Domain 'contoso.com')
+        $rows | Should -HaveCount 18
+        $configuredRows = @($rows | Where-Object ObjectName -eq 'Computer security & review')
+        $configuredRows.Status | Should -Be (@('Configured') * 9)
+        $configuredRows.Severity | Should -Be (@('Information') * 9)
+        $configuredRows.Detail | Should -Be @(
+            'Domain controller: LDAP server signing requirements: Configured (2).'
+            'Domain controller: LDAP server channel binding token requirements: Configured (0).'
+            'Microsoft network server: Digitally sign communications (always): Configured (0).'
+            'Microsoft network client: Digitally sign communications (always): Configured (true).'
+            'Network security: Restrict NTLM: Incoming NTLM traffic: Configured (1).'
+            'Network security: Restrict NTLM: Audit Incoming NTLM traffic: Configured (2).'
+            'Network security: Restrict NTLM: Add server exceptions in this domain: Configured (example.com, contoso.com).'
+            'Network security: Do not store LAN Manager hash value on next password change: Configured (1).'
+            'Network security: LAN Manager authentication level: Configured (5).'
+        )
+        $absentRows = @($rows | Where-Object ObjectName -eq 'Account policy only')
+        $absentRows.Status | Should -Be (@('Not configured') * 9)
+        $absentRows.Severity | Should -Be (@('Information') * 9)
+        $absentRows.Detail | Should -Be ($configuredRows.Detail -replace 'Configured \(.+\)\.$', 'Not configured in the report.')
+        Should -Invoke -CommandName Get-GPOReport -ModuleName ADSecurityBaseline -Exactly -Times 1 -ParameterFilter { $All -and $ReportType -eq 'Xml' -and $Domain -eq 'contoso.com' }
+    }
+
+    It 'reports an error for each malformed value in a single GPO' {
+        Mock -CommandName Get-GPOReport -ModuleName ADSecurityBaseline -MockWith { $script:malformedValues }
+        $rows = @(Get-ADSBGpoSetting)
+        $rows | Should -HaveCount 9
+        $rows.Status | Should -Be (@('Error') * 9)
+        $rows.Severity | Should -Be (@('Error') * 9)
+        @($rows | Where-Object Detail -like '*Expected a numeric setting value.*') | Should -HaveCount 6
+        @($rows | Where-Object Detail -like '*Expected a Boolean setting value.*') | Should -HaveCount 2
+        @($rows | Where-Object Detail -like '*Setting value unavailable.*') | Should -HaveCount 1
+    }
+
+    It 'returns an error row for malformed XML' {
+        Mock -CommandName Get-GPOReport -ModuleName ADSecurityBaseline -MockWith { $script:malformedReport }
+        $row = Get-ADSBGpoSetting
+        $row.Status | Should -Be 'Error'
+        $row.Detail | Should -Match '^GPO report unavailable'
+    }
+
+    It 'returns an error row when the GPO report cannot be read' {
+        Mock -CommandName Get-GPOReport -ModuleName ADSecurityBaseline -MockWith { throw 'Access denied.' }
+        $row = Get-ADSBGpoSetting
+        $row.Status | Should -Be 'Error'
+        $row.Detail | Should -Match 'Access denied'
+    }
+
+    It 'distinguishes a configured empty exceptions list from an explicitly undefined setting' {
+        $script:gpoXml = $script:configured -replace '<q1:SettingStrings>.*</q1:SettingStrings>', '<q1:SettingStrings />' -replace
+            '<q1:SettingNumber>0</q1:SettingNumber>\s*<q1:Display><q1:Name>Domain controller: LDAP server channel binding token requirements</q1:Name></q1:Display>',
+            '<q1:Display><q1:DisplayString>Not defined</q1:DisplayString></q1:Display>'
+        Mock -CommandName Get-GPOReport -ModuleName ADSecurityBaseline -MockWith { $script:gpoXml }
+        $rows = @(Get-ADSBGpoSetting)
+        ($rows | Where-Object Detail -like '*Add server exceptions*').Detail | Should -Match 'Configured \(empty list\)'
+        ($rows | Where-Object Detail -like '*channel binding token requirements*').Status | Should -Be 'Not configured'
     }
 }
 
 Describe 'Audit reporting' {
+    BeforeEach {
+        Mock -CommandName Get-ADSBLocalDomain -ModuleName ADSecurityBaseline -MockWith { $script:domain }
+    }
+
     It 'runs only selected checks, writes CSV for empty checks and encodes every HTML cell' {
         Mock -CommandName Get-ADSBGpoSetting -ModuleName ADSecurityBaseline -MockWith {
             [pscustomobject][ordered]@{
                 Check = 'GpoSetting'; Severity = 'Information'; ObjectName = '<script>alert("example")</script>'
                 DistinguishedName = 'CN=Name & role,DC=contoso,DC=com'; Detail = '<b>detail</b>'
-                Reference = 'https://example.com/?a=1&b=2'
+                Reference = 'https://example.com/?a=1&b=2'; Status = 'Configured'
             }
         }
         Mock -CommandName Get-ADSBLapsCoverage -ModuleName ADSecurityBaseline -MockWith {}
         Mock -CommandName Get-ADSBKerberosRisk -ModuleName ADSecurityBaseline -MockWith { throw 'Unexpected Kerberos check.' }
-        $output = Join-Path -Path $TestDrive -ChildPath 'audit'
-        $rows = @(Invoke-ADSBAudit -Check GpoSetting,LapsCoverage,GpoSetting -OutputPath $output)
+        $parent = Join-Path -Path $TestDrive -ChildPath 'audit'
+        $rows = @(Invoke-ADSBAudit -Check GpoSetting,LapsCoverage,GpoSetting -OutputPath $parent)
+        $output = (Get-ChildItem -LiteralPath $parent -Directory).FullName
         $rows | Should -HaveCount 1
         (Import-Csv -LiteralPath "$output/GpoSetting.csv").Detail | Should -Be '<b>detail</b>'
-        (Get-Content -LiteralPath "$output/LapsCoverage.csv" -Raw).Trim() | Should -Be '"Check","Severity","ObjectName","DistinguishedName","Detail","Reference"'
+        (Get-Content -LiteralPath "$output/LapsCoverage.csv" -Raw).Trim() | Should -Be '"Check","Severity","ObjectName","DistinguishedName","Detail","Reference","Status"'
         Test-Path -LiteralPath "$output/KerberosRisk.csv" | Should -BeFalse
         $html = Get-Content -LiteralPath "$output/summary.html" -Raw
         $html | Should -Match '&lt;script&gt;alert\(&quot;example&quot;\)&lt;/script&gt;'
@@ -269,9 +358,104 @@ Describe 'Audit reporting' {
         Should -Invoke -CommandName Get-ADSBGpoSetting -ModuleName ADSecurityBaseline -Exactly -Times 1
     }
 
+    It 'escapes every formula prefix in CSV cells and preserves ordinary values and returned rows' {
+        Mock -CommandName Get-ADSBLapsCoverage -ModuleName ADSecurityBaseline -MockWith {
+            [pscustomobject][ordered]@{
+                Check = '=text'; Severity = '+text'; ObjectName = '-text'; DistinguishedName = '@text'
+                Detail = "`ttext"; Reference = "`rtext"; Status = -17
+            }
+            [pscustomobject][ordered]@{
+                Check = 'ordinary'; Severity = ''; ObjectName = ' ops'; DistinguishedName = 'CN=name,DC=contoso,DC=com'
+                Detail = 'x=y'; Reference = "'already quoted"; Status = $false
+            }
+        }
+        $output = Join-Path -Path $TestDrive -ChildPath 'csv'
+        $rows = @(Invoke-ADSBAudit -Check LapsCoverage -OutputPath $output -UseOutputPath)
+        $csv = @(Import-Csv -LiteralPath "$output/LapsCoverage.csv")
+        $csv | Should -HaveCount 2
+        $csv[0].Check | Should -Be "'=text"
+        $csv[0].Severity | Should -Be "'+text"
+        $csv[0].ObjectName | Should -Be "'-text"
+        $csv[0].DistinguishedName | Should -Be "'@text"
+        $csv[0].Detail | Should -Be "'`ttext"
+        $csv[0].Reference | Should -Be "'`rtext"
+        $csv[0].Status | Should -Be '-17'
+        $csv[1].PSObject.Properties.Value | Should -Be @('ordinary', '', ' ops', 'CN=name,DC=contoso,DC=com', 'x=y', "'already quoted", 'False')
+        $rows[0].PSObject.Properties.Value | Should -Be @('=text', '+text', '-text', '@text', "`ttext", "`rtext", -17)
+        $rows[0].Status.GetType() | Should -Be ([int])
+    }
+
+    It 'creates a fresh timestamped directory under the same parent for each invocation' {
+        Mock -CommandName Get-ADSBLapsCoverage -ModuleName ADSecurityBaseline -MockWith {}
+        $parent = Join-Path -Path $TestDrive -ChildPath 'repeated'
+        Invoke-ADSBAudit -Check LapsCoverage -OutputPath $parent
+        $first = Get-ChildItem -LiteralPath $parent -Directory
+        $marker = Join-Path -Path $first.FullName -ChildPath 'marker.txt'
+        Set-Content -LiteralPath $marker -Value 'first run'
+        Invoke-ADSBAudit -Check LapsCoverage -OutputPath $parent
+        $runs = @(Get-ChildItem -LiteralPath $parent -Directory)
+        $runs | Should -HaveCount 2
+        foreach ($run in $runs) {
+            $run.Name | Should -Match '^contoso\.com-\d{8}-\d{6}(-\d+)?$'
+            Test-Path -LiteralPath (Join-Path -Path $run.FullName -ChildPath 'run.json') | Should -BeTrue
+        }
+        Get-Content -LiteralPath $marker | Should -Be 'first run'
+    }
+
+    It 'rejects a non-empty exact output directory before running checks' {
+        Mock -CommandName Get-ADSBLapsCoverage -ModuleName ADSecurityBaseline -MockWith {}
+        $output = Join-Path -Path $TestDrive -ChildPath 'occupied'
+        $null = New-Item -Path $output -ItemType Directory
+        $existing = Join-Path -Path $output -ChildPath 'run.json'
+        Set-Content -LiteralPath $existing -Value 'first run'
+        { Invoke-ADSBAudit -Check LapsCoverage -OutputPath $output -UseOutputPath } | Should -Throw '*run directory is not empty*'
+        Get-Content -LiteralPath $existing | Should -Be 'first run'
+        Should -Invoke -CommandName Get-ADSBLapsCoverage -ModuleName ADSecurityBaseline -Exactly -Times 0
+    }
+
+    It 'records UTC timestamps, module version, check status, messages and row counts and continues after failures' {
+        Mock -CommandName Get-ADSBKerberosRisk -ModuleName ADSecurityBaseline -MockWith { throw '<unavailable>' }
+        Mock -CommandName Get-ADSBGpoSetting -ModuleName ADSecurityBaseline -MockWith {
+            [pscustomobject]@{ Check = 'GpoSetting'; Severity = 'Error'; Status = 'Error'; Detail = 'Access denied.' }
+        }
+        Mock -CommandName Get-ADSBLapsCoverage -ModuleName ADSecurityBaseline -MockWith {
+            [pscustomobject]@{ Check = 'LapsCoverage'; Severity = 'Review'; ObjectName = 'Example computer' }
+        }
+        Mock -CommandName Get-ADSBAccountHygiene -ModuleName ADSecurityBaseline -MockWith {}
+        $output = Join-Path -Path $TestDrive -ChildPath 'metadata'
+        $before = [datetimeoffset]::UtcNow
+        $rows = @(Invoke-ADSBAudit -Check KerberosRisk,GpoSetting,LapsCoverage,AccountHygiene -OutputPath $output -UseOutputPath)
+        $after = [datetimeoffset]::UtcNow
+        $metadata = Get-Content -LiteralPath "$output/run.json" -Raw | ConvertFrom-Json
+
+        $rows | Should -HaveCount 2
+        $metadata.Domain | Should -Be 'contoso.com'
+        $metadata.ModuleVersion | Should -Be ([string](Get-Module -Name ADSecurityBaseline).Version)
+        $start = [datetimeoffset]$metadata.StartedUtc
+        $end = [datetimeoffset]$metadata.EndedUtc
+        $start.Offset | Should -Be ([timespan]::Zero)
+        $end.Offset | Should -Be ([timespan]::Zero)
+        ($before -le $start -and $start -le $end -and $end -le $after) | Should -BeTrue
+        $metadata.Checks.KerberosRisk.Status | Should -Be 'Error'
+        $metadata.Checks.KerberosRisk.Message | Should -Be '<unavailable>'
+        $metadata.Checks.KerberosRisk.RowCount | Should -Be 0
+        $metadata.Checks.GpoSetting.Status | Should -Be 'Error'
+        $metadata.Checks.GpoSetting.Message | Should -Be 'Access denied.'
+        $metadata.Checks.GpoSetting.RowCount | Should -Be 1
+        $metadata.Checks.LapsCoverage.Status | Should -Be 'Completed'
+        $metadata.Checks.LapsCoverage.RowCount | Should -Be 1
+        $metadata.Checks.AccountHygiene.Status | Should -Be 'Completed'
+        $metadata.Checks.AccountHygiene.RowCount | Should -Be 0
+        $metadata.Checks.Delegation.Status | Should -Be 'Skipped'
+        $metadata.Checks.Delegation.RowCount | Should -Be 0
+        @(Get-ChildItem -LiteralPath $output -Filter '*.csv') | Should -HaveCount 4
+        Get-Content -LiteralPath "$output/summary.html" -Raw | Should -Match '&lt;unavailable&gt;'
+    }
+
     It 'rejects non-filesystem output before reading directory data' {
         Mock -CommandName Get-ADSBLapsCoverage -ModuleName ADSecurityBaseline -MockWith {}
         { Invoke-ADSBAudit -Check LapsCoverage -OutputPath 'Variable:\reports' } | Should -Throw '*filesystem directory*'
+        Should -Invoke -CommandName Get-ADSBLocalDomain -ModuleName ADSecurityBaseline -Exactly -Times 0
         Should -Invoke -CommandName Get-ADSBLapsCoverage -ModuleName ADSecurityBaseline -Exactly -Times 0
     }
 }

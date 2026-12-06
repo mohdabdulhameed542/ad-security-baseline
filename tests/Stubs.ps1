@@ -48,6 +48,6 @@ function global:Search-ADAccount {
 
 function global:Get-GPOReport {
     [CmdletBinding()]
-    param([switch]$All, [string]$ReportType)
+    param([switch]$All, [string]$Domain, [string]$ReportType)
     throw "Unmocked Get-GPOReport ($($PSBoundParameters.Keys -join ', '))."
 }

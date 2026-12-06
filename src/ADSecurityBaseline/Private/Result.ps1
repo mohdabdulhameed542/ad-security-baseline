@@ -1,4 +1,4 @@
-$script:ADSBResultColumns = @('Check', 'Severity', 'ObjectName', 'DistinguishedName', 'Detail', 'Reference')
+$script:ADSBResultColumns = @('Check', 'Severity', 'ObjectName', 'DistinguishedName', 'Detail', 'Reference', 'Status')
 
 function Get-ADSBResult {
     param(
@@ -7,7 +7,8 @@ function Get-ADSBResult {
         [string]$ObjectName,
         [string]$DistinguishedName,
         [string]$Detail,
-        [string]$Reference
+        [string]$Reference,
+        [string]$Status
     )
 
     [pscustomobject][ordered]@{
@@ -17,7 +18,22 @@ function Get-ADSBResult {
         DistinguishedName = $DistinguishedName
         Detail            = $Detail
         Reference         = $Reference
+        Status            = $Status
     }
+}
+
+function ConvertTo-ADSBCsvRow {
+    param([object]$Row)
+
+    $cells = [ordered]@{}
+    foreach ($property in $Row.PSObject.Properties) {
+        $value = $property.Value
+        if ($value -is [string] -and $value -match "^[=+@\-`t`r]") {
+            $value = "'" + $value
+        }
+        $cells[$property.Name] = $value
+    }
+    [pscustomobject]$cells
 }
 
 function ConvertTo-ADSBHtmlRow {

@@ -32,14 +32,3 @@ Add a fixture for valid report XML with no GPO entries.
 
 - The test asserts one report-scoped row per policy name and checks the no-entries detail.
 - The test runs through the mocked `Get-GPOReport` command.
-
-## Document output directory reuse
-
-**Labels** `documentation`, `good first issue`
-
-Document how report files behave when an output directory is reused for a smaller check subset.
-
-**Acceptance criteria**
-
-- Describe how to identify current rows using the summary.
-- Explain that CSVs from earlier runs can remain for checks outside the subset.

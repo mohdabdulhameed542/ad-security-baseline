@@ -3,9 +3,9 @@ Describe 'Read-only source boundary' {
         $source = Join-Path -Path $PSScriptRoot -ChildPath '../src'
         $writes = @{
             'Export-Csv' = 'LiteralPath $path'
-            'Set-Content' = 'LiteralPath $(path|htmlPath)'
-            'Out-File' = 'LiteralPath $htmlPath'
-            'New-Item' = 'Path $directory'
+            'Set-Content' = 'LiteralPath $runPath'
+            'Out-File' = 'LiteralPath $(path|htmlPath)'
+            'New-Item' = 'Path $(directory|runPath)'
         }
         $violations = foreach ($file in Get-ChildItem -LiteralPath $source -Recurse -File) {
             if ($file.Extension -notin '.ps1', '.psm1', '.psd1') {
@@ -20,7 +20,7 @@ Describe 'Read-only source boundary' {
                 if ($command.InvocationOperator -eq 'Dot' -and $command.CommandElements[0].Value -match '^\$PSScriptRoot/(?:Private|Public)/[\w-]+\.ps1$') {
                     continue
                 }
-                if ($name -match '^(Get|Search|Test|Export|ConvertTo)-' -or $name -in 'Invoke-ADSBAudit', 'Write-Verbose', 'Out-File', 'Set-Content', 'New-Item') {
+                if ($name -match '^(Get|Search|Test|Export|ConvertTo)-' -or $name -in 'Invoke-ADSBAudit', 'Write-Verbose', 'Where-Object', 'Select-Object', 'Out-File', 'Set-Content', 'New-Item') {
                     if ($writes.ContainsKey($name)) {
                         $pattern = '-' + ($writes[$name] -replace '\$', '\$') + '\b'
                         if ($file.Name -ne 'Invoke-ADSBAudit.ps1' -or $command.Extent.Text -notmatch $pattern) {

@@ -1,0 +1,82 @@
+<?xml version="1.0" encoding="utf-8"?>
+<GPO xmlns="http://www.microsoft.com/GroupPolicy/Settings" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">
+  <Identifier>
+    <Identifier xmlns="http://www.microsoft.com/GroupPolicy/Types">{00000000-0000-0000-0000-000000000001}</Identifier>
+    <Domain xmlns="http://www.microsoft.com/GroupPolicy/Types">contoso.com</Domain>
+  </Identifier>
+  <Name>Computer security &amp; review</Name>
+  <Computer>
+    <VersionDirectory>1</VersionDirectory>
+    <VersionSysvol>1</VersionSysvol>
+    <Enabled>true</Enabled>
+    <ExtensionData>
+      <Extension xmlns:q1="http://www.microsoft.com/GroupPolicy/Settings/Security" xsi:type="q1:SecuritySettings">
+        <q1:Account>
+          <q1:Name>MinimumPasswordLength</q1:Name>
+          <q1:SettingNumber>14</q1:SettingNumber>
+          <q1:Type>Password</q1:Type>
+        </q1:Account>
+        <q1:Account>
+          <q1:Name>ClearTextPassword</q1:Name>
+          <q1:SettingBoolean>false</q1:SettingBoolean>
+          <q1:Type>Password</q1:Type>
+        </q1:Account>
+        <q1:SecurityOptions>
+          <q1:KeyName>MACHINE\System\CurrentControlSet\Services\NTDS\Parameters\LDAPServerIntegrity</q1:KeyName>
+          <q1:SettingNumber>2</q1:SettingNumber>
+          <q1:Display><q1:Name>Exigences de signature LDAP</q1:Name></q1:Display>
+        </q1:SecurityOptions>
+        <q1:SecurityOptions>
+          <q1:KeyName>MACHINE\System\CurrentControlSet\Services\NTDS\Parameters\LdapEnforceChannelBinding</q1:KeyName>
+          <q1:SettingNumber>0</q1:SettingNumber>
+          <q1:Display><q1:Name>Domain controller: LDAP server channel binding token requirements</q1:Name></q1:Display>
+        </q1:SecurityOptions>
+        <q1:SecurityOptions>
+          <q1:KeyName>MACHINE\System\CurrentControlSet\Services\LanManServer\Parameters\RequireSecuritySignature</q1:KeyName>
+          <q1:SettingNumber>0</q1:SettingNumber>
+          <q1:Display><q1:Name>Microsoft network server: Digitally sign communications (always)</q1:Name></q1:Display>
+        </q1:SecurityOptions>
+        <q1:SecurityOptions>
+          <q1:KeyName>MACHINE\System\CurrentControlSet\Services\LanmanWorkstation\Parameters\RequireSecuritySignature</q1:KeyName>
+          <q1:SettingBoolean>true</q1:SettingBoolean>
+          <q1:Display><q1:Name>Microsoft network client: Digitally sign communications (always)</q1:Name></q1:Display>
+        </q1:SecurityOptions>
+        <q1:SecurityOptions>
+          <q1:KeyName>MACHINE\System\CurrentControlSet\Control\Lsa\MSV1_0\RestrictReceivingNTLMTraffic</q1:KeyName>
+          <q1:SettingNumber>1</q1:SettingNumber>
+          <q1:Display><q1:Name>Network security: Restrict NTLM: Incoming NTLM traffic</q1:Name></q1:Display>
+        </q1:SecurityOptions>
+        <q1:SecurityOptions>
+          <q1:KeyName>MACHINE\System\CurrentControlSet\Control\Lsa\MSV1_0\AuditReceivingNTLMTraffic</q1:KeyName>
+          <q1:SettingNumber>2</q1:SettingNumber>
+          <q1:Display><q1:Name>Network security: Restrict NTLM: Audit Incoming NTLM traffic</q1:Name></q1:Display>
+        </q1:SecurityOptions>
+        <q1:SecurityOptions>
+          <q1:KeyName>MACHINE\System\CurrentControlSet\Services\Netlogon\Parameters\DCAllowedNTLMServers</q1:KeyName>
+          <q1:SettingStrings><q1:String>example.com</q1:String><q1:String>contoso.com</q1:String></q1:SettingStrings>
+          <q1:Display><q1:Name>Network security: Restrict NTLM: Add server exceptions in this domain</q1:Name></q1:Display>
+        </q1:SecurityOptions>
+        <q1:SecurityOptions>
+          <q1:KeyName>MACHINE\System\CurrentControlSet\Control\Lsa\NoLMHash</q1:KeyName>
+          <q1:SettingNumber>1</q1:SettingNumber>
+          <q1:Display><q1:Name>Network security: Do not store LAN Manager hash value on next password change</q1:Name></q1:Display>
+        </q1:SecurityOptions>
+      </Extension>
+      <Name>Security</Name>
+    </ExtensionData>
+    <ExtensionData>
+      <Extension xmlns:q1="http://www.microsoft.com/GroupPolicy/Settings/Registry" xsi:type="q1:RegistrySettings">
+        <q1:RegistrySetting>
+          <q1:KeyPath>SYSTEM\CurrentControlSet\Control\Lsa</q1:KeyPath>
+          <q1:AdmSetting>false</q1:AdmSetting>
+          <q1:Value>
+            <q1:Name>LmCompatibilityLevel</q1:Name>
+            <q1:Number>5</q1:Number>
+          </q1:Value>
+        </q1:RegistrySetting>
+      </Extension>
+      <Name>Registry</Name>
+    </ExtensionData>
+  </Computer>
+  <User><Enabled>true</Enabled></User>
+</GPO>

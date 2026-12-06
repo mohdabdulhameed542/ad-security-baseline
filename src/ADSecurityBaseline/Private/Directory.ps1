@@ -4,14 +4,14 @@ function Test-ADSBDependency {
         [string]$CommandName
     )
 
-    if (-not (Get-Module -ListAvailable -Name $ModuleName)) {
-        throw "The $ModuleName RSAT module is required. Install the RSAT feature for $ModuleName and rerun the check."
-    }
     try {
         # Looking up an exact module-qualified command triggers module autoloading.
         $null = Get-Command -Name "$ModuleName\$CommandName" -ErrorAction Stop
     }
     catch {
+        if (-not (Get-Module -ListAvailable -Name $ModuleName)) {
+            throw "The $ModuleName RSAT module is required. Install the RSAT feature for $ModuleName and rerun the check. $($_.Exception.Message)"
+        }
         throw "The $ModuleName RSAT module could not load in this PowerShell session. $($_.Exception.Message)"
     }
 }

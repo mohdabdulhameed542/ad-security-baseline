@@ -11,10 +11,13 @@ $script:ADSBReference = @{
     MachineQuota      = 'https://learn.microsoft.com/en-us/windows/win32/adschema/a-ms-ds-machineaccountquota'
     DirectoryRights   = 'https://learn.microsoft.com/en-us/dotnet/api/system.directoryservices.activedirectoryrights'
     Laps              = 'https://learn.microsoft.com/en-us/windows-server/identity/laps/laps-technical-reference'
+    GpoReport         = 'https://learn.microsoft.com/en-us/powershell/module/grouppolicy/get-gporeport'
     LdapSigning       = 'https://learn.microsoft.com/en-us/previous-versions/windows/it-pro/windows-10/security/threat-protection/security-policy-settings/domain-controller-ldap-server-signing-requirements'
     LdapChannelBinding = 'https://learn.microsoft.com/en-us/windows-server/identity/ad-ds/ldap-channel-binding'
     SmbSigning        = 'https://learn.microsoft.com/en-us/previous-versions/windows/it-pro/windows-10/security/threat-protection/security-policy-settings/microsoft-network-server-digitally-sign-communications-always'
+    SmbClientSigning  = 'https://learn.microsoft.com/en-us/previous-versions/windows/it-pro/windows-10/security/threat-protection/security-policy-settings/microsoft-network-client-digitally-sign-communications-always'
     NtlmIncoming      = 'https://learn.microsoft.com/en-us/previous-versions/windows/it-pro/windows-10/security/threat-protection/security-policy-settings/network-security-restrict-ntlm-incoming-ntlm-traffic'
+    NtlmDomain        = 'https://learn.microsoft.com/en-us/windows/security/threat-protection/security-policy-settings/network-security-restrict-ntlm-ntlm-authentication-in-this-domain'
     LanManagerHash    = 'https://learn.microsoft.com/en-us/previous-versions/windows/it-pro/windows-10/security/threat-protection/security-policy-settings/network-security-do-not-store-lan-manager-hash-value-on-next-password-change'
     LanManagerLevel   = 'https://learn.microsoft.com/en-us/previous-versions/windows/it-pro/windows-10/security/threat-protection/security-policy-settings/network-security-lan-manager-authentication-level'
 }

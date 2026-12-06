@@ -9,7 +9,7 @@ function Get-ADSBKerberosRisk {
         $dn = $account.DistinguishedName
         $hasSpn = [bool]$account.servicePrincipalName
         if ($hasSpn -and $account.ObjectClass -eq 'user') {
-            Get-ADSBResult -Check KerberosRisk -Severity Review -ObjectName $name -DistinguishedName $dn -Detail 'Inference: a user account with an SPN is a lead for kerberoasting exposure.' -Reference $script:ADSBReference.KerberosRc4
+            Get-ADSBResult -Check KerberosRisk -Severity Review -ObjectName $name -DistinguishedName $dn -Detail 'Kerberos service tickets can be issued for this user account. Review its password strength and ticket encryption for Kerberoasting exposure.' -Reference $script:ADSBReference.KerberosRc4
         }
         if ($account.userAccountControl -band 0x400000) {
             Get-ADSBResult -Check KerberosRisk -Severity High -ObjectName $name -DistinguishedName $dn -Detail 'Kerberos pre-authentication is disabled (DONT_REQUIRE_PREAUTH).' -Reference $script:ADSBReference.Uac

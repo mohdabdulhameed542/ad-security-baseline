@@ -1,45 +1,70 @@
 function Get-ADSBGpoSetting {
     [CmdletBinding()]
-    param()
+    param([string]$Domain)
 
-    Test-ADSBDependency -ModuleName GroupPolicy -CommandName Get-GPOReport
-    $report = (Get-GPOReport -All -ReportType Xml -ErrorAction Stop) -join "`n"
-    if ([string]::IsNullOrWhiteSpace($report)) {
-        throw 'Get-GPOReport returned no XML.'
+    try {
+        Test-ADSBDependency -ModuleName GroupPolicy -CommandName Get-GPOReport
+        $report = if ($Domain) {
+            (Get-GPOReport -All -Domain $Domain -ReportType Xml -ErrorAction Stop) -join "`n"
+        }
+        else {
+            (Get-GPOReport -All -ReportType Xml -ErrorAction Stop) -join "`n"
+        }
+        if ([string]::IsNullOrWhiteSpace($report)) {
+            throw 'Get-GPOReport returned no XML.'
+        }
+        $document = ConvertTo-ADSBGpoXml -Report $report
+        $namespaces = [System.Xml.XmlNamespaceManager]::new($document.NameTable)
+        $gpoNamespace = 'http://www.microsoft.com/GroupPolicy/Settings'
+        $namespaces.AddNamespace('g', $gpoNamespace)
+        $namespaces.AddNamespace('sec', "$gpoNamespace/Security")
+        $namespaces.AddNamespace('reg', "$gpoNamespace/Registry")
+        $namespaces.AddNamespace('xsi', 'http://www.w3.org/2001/XMLSchema-instance')
+        if (-not $document.SelectSingleNode('/g:GPO | /GPOs | /g:GPOs', $namespaces)) {
+            throw 'The XML root is not a GPO or GPOs report.'
+        }
+        $gpos = $document.SelectNodes('/g:GPO | /GPOs/g:GPO | /g:GPOs/g:GPO', $namespaces)
     }
-    $document = ConvertTo-ADSBGpoXml -Report $report
-    $gpos = $document.SelectNodes("//*[local-name()='GPO']")
+    catch {
+        Get-ADSBResult -Check GpoSetting -Severity Error -Status Error -Detail "GPO report unavailable. $($_.Exception.Message)" -Reference $script:ADSBReference.GpoReport
+        return
+    }
 
     if ($gpos.Count -eq 0) {
         foreach ($policy in $script:ADSBPolicy.Keys) {
-            $detail = "$($policy): Not configured in the report (no GPO entries)."
-            Get-ADSBResult -Check GpoSetting -Severity Information -Detail $detail -Reference $script:ADSBPolicy[$policy]
+            Get-ADSBResult -Check GpoSetting -Severity Information -Status 'Not configured' -Detail "${policy}: Not configured in the report (no GPO entries)." -Reference $script:ADSBPolicy[$policy].Reference
         }
     }
 
     foreach ($gpo in $gpos) {
-        $gpoName = $gpo.SelectSingleNode("./*[local-name()='Name']").InnerText
-        $labels = $gpo.SelectNodes("./*[local-name()='Computer']//*[not(*) and (local-name()='Name' or local-name()='DisplayName' or local-name()='PolicyName')]")
+        $gpoName = $gpo.SelectSingleNode('g:Name', $namespaces).InnerText
+        if ([string]::IsNullOrWhiteSpace($gpoName)) {
+            Get-ADSBResult -Check GpoSetting -Severity Error -Status Error -Detail 'A GPO report entry has no name.' -Reference $script:ADSBReference.GpoReport
+            continue
+        }
+        $records = @(Get-ADSBGpoPolicyNode -Gpo $gpo -Namespaces $namespaces)
         foreach ($policy in $script:ADSBPolicy.Keys) {
-            $matchingLabels = @(foreach ($label in $labels) {
-                if ($label.InnerText -ceq $policy) {
-                    $label
-                }
-            })
-            if ($matchingLabels.Count -eq 0) {
-                Get-ADSBResult -Check GpoSetting -Severity Information -ObjectName $gpoName -Detail "$($policy): Not configured in the report." -Reference $script:ADSBPolicy[$policy]
+            $mapping = $script:ADSBPolicy[$policy]
+            $key = "MACHINE\System\CurrentControlSet\$($mapping.Key)"
+            $matchingRecords = @($records | Where-Object Key -eq $key)
+            if ($matchingRecords.Count -eq 0) {
+                Get-ADSBResult -Check GpoSetting -Severity Information -Status 'Not configured' -ObjectName $gpoName -Detail "${policy}: Not configured in the report." -Reference $mapping.Reference
                 continue
             }
-            foreach ($label in $matchingLabels) {
-                $value = Get-ADSBGpoPolicyValue -Label $label
-                $status = "Configured ($value)."
-                if ($value -in 'Not defined', 'Not configured') {
-                    $status = 'Not configured in the report.'
+            foreach ($record in $matchingRecords) {
+                try {
+                    $value = Get-ADSBGpoPolicyValue -Record $record -Type $mapping.Type -Namespaces $namespaces
+                    $status = 'Configured'
+                    $detail = "${policy}: Configured ($value)."
+                    if ($value -in 'Not defined', 'Not configured') {
+                        $status = 'Not configured'
+                        $detail = "${policy}: Not configured in the report."
+                    }
+                    Get-ADSBResult -Check GpoSetting -Severity Information -Status $status -ObjectName $gpoName -Detail $detail -Reference $mapping.Reference
                 }
-                elseif (-not $value) {
-                    $status = 'Named in the report. Setting value unavailable.'
+                catch {
+                    Get-ADSBResult -Check GpoSetting -Severity Error -Status Error -ObjectName $gpoName -Detail "${policy}: $($_.Exception.Message)" -Reference $mapping.Reference
                 }
-                Get-ADSBResult -Check GpoSetting -Severity Information -ObjectName $gpoName -Detail "$($policy): $status" -Reference $script:ADSBPolicy[$policy]
             }
         }
     }

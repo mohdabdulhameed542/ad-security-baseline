@@ -32,3 +32,15 @@ jobs:
           $rsatAvailable = [bool](Get-Module -ListAvailable -SkipEditionCheck -Name ActiveDirectory) -and
             [bool](Get-Module -ListAvailable -SkipEditionCheck -Name GroupPolicy)
           ./build/Invoke-Checks.ps1 -RequireRsat:$rsatAvailable
+      - name: Install Windows PowerShell check dependencies
+        shell: powershell
+        run: |
+          Install-PackageProvider -Name NuGet -MinimumVersion 2.8.5.201 -Scope CurrentUser -Force
+          Install-Module -Name Pester -MinimumVersion 5.0.0 -MaximumVersion 5.999.999 -Scope CurrentUser -Force -AllowClobber
+          Install-Module -Name PSScriptAnalyzer -Scope CurrentUser -Force
+      - name: Run checks in Windows PowerShell 5.1
+        shell: powershell
+        run: |
+          $rsatAvailable = [bool](Get-Module -ListAvailable -Name ActiveDirectory) -and
+            [bool](Get-Module -ListAvailable -Name GroupPolicy)
+          ./build/Invoke-Checks.ps1 -RequireRsat:$rsatAvailable

@@ -10,7 +10,7 @@ function Get-ADSBLapsCoverage {
     }
     foreach ($computer in Get-ADComputer -Filter '*' -Server $domain.PDCEmulator -ErrorAction Stop) {
         if (-not $withExpiry.ContainsKey([string]$computer.SID)) {
-            $detail = 'Inference: neither Windows LAPS nor legacy LAPS expiry was visible. Review LAPS coverage for this computer.'
+            $detail = 'Neither LAPS expiration attribute was visible on this computer. Check whether LAPS backs up its password to Active Directory and whether the audit account can read the expiration attributes.'
             Get-ADSBResult -Check LapsCoverage -Severity Review -ObjectName $computer.Name -DistinguishedName $computer.DistinguishedName -Detail $detail -Reference $script:ADSBReference.Laps
         }
     }

@@ -8,7 +8,7 @@ Flags users with `adminCount` set whose SID is absent from the audited recursive
 
 ## KerberosRisk
 
-- Reads user `servicePrincipalName` values. Inference: a user account with an SPN is a lead for kerberoasting exposure. [servicePrincipalName](https://learn.microsoft.com/en-us/windows/win32/adschema/a-serviceprincipalname), [Kerberos encryption and RC4](https://learn.microsoft.com/en-us/windows-server/security/kerberos/detect-remediate-rc4-kerberos)
+- Reads user `servicePrincipalName` values. Kerberos can issue service tickets for user accounts with an SPN. Ticket encryption and password strength affect exposure to offline password cracking. [servicePrincipalName](https://learn.microsoft.com/en-us/windows/win32/adschema/a-serviceprincipalname), [Kerberos encryption and RC4](https://learn.microsoft.com/en-us/windows-server/security/kerberos/detect-remediate-rc4-kerberos)
 - Flags accounts with `DONT_REQUIRE_PREAUTH`. [userAccountControl](https://learn.microsoft.com/en-us/windows/win32/adschema/a-useraccountcontrol)
 - Flags explicit RC4 or DES bits in `msDS-SupportedEncryptionTypes`, and unset or zero values on SPN-bearing accounts for KDC fallback review. [msDS-SupportedEncryptionTypes](https://learn.microsoft.com/en-us/windows/win32/adschema/a-msds-supportedencryptiontypes), [Kerberos encryption and RC4](https://learn.microsoft.com/en-us/windows-server/security/kerberos/detect-remediate-rc4-kerberos)
 - Looks up `krbtgt` by account name and reports age in whole days from `pwdLastSet` without a threshold. [userAccountControl](https://learn.microsoft.com/en-us/windows/win32/adschema/a-useraccountcontrol), [Reset the krbtgt password](https://learn.microsoft.com/en-us/windows-server/identity/ad-ds/manage/forest-recovery-guide/ad-forest-recovery-reset-the-krbtgt-password)
@@ -29,30 +29,45 @@ Uses `Get-Acl` on the `AD:` drive to read the domain root, AdminSDHolder and res
 
 Reports allow entries that grant `GenericAll`, `WriteDacl`, `WriteOwner`, `GenericWrite` or unscoped extended rights. It also reports the three scoped rights below. Findings include inheritance and object-scope data for manual review of the entry. [ActiveDirectoryRights](https://learn.microsoft.com/en-us/dotnet/api/system.directoryservices.activedirectoryrights)
 
-| Extended right | rightsGuid |
+| Extended right | Reference |
 | --- | --- |
-| DS-Replication-Get-Changes | `1131f6aa-9c07-11d1-f79f-00c04fc2dcd2` [Right reference](https://learn.microsoft.com/en-us/windows/win32/adschema/r-ds-replication-get-changes) |
-| DS-Replication-Get-Changes-All | `1131f6ad-9c07-11d1-f79f-00c04fc2dcd2` [Right reference](https://learn.microsoft.com/en-us/windows/win32/adschema/r-ds-replication-get-changes-all) |
-| User-Force-Change-Password | `00299570-246d-11d0-a768-00aa006e0529` [Right reference](https://learn.microsoft.com/en-us/windows/win32/adschema/r-user-force-change-password) |
+| DS-Replication-Get-Changes | [Right reference](https://learn.microsoft.com/en-us/windows/win32/adschema/r-ds-replication-get-changes) |
+| DS-Replication-Get-Changes-All | [Right reference](https://learn.microsoft.com/en-us/windows/win32/adschema/r-ds-replication-get-changes-all) |
+| User-Force-Change-Password | [Right reference](https://learn.microsoft.com/en-us/windows/win32/adschema/r-user-force-change-password) |
 
-The built-in allow list contains the Administrators SID, the audited domain's Administrator, Domain Admins and Domain Controllers SIDs, and the root domain's Enterprise Admins SID. The check inspects entries by trustee SID and leaves effective access assessment to the reviewer. [Well-known SIDs](https://learn.microsoft.com/en-us/windows/win32/secauthz/well-known-sids)
+The check reports every matching allow entry by default. Pass `-Exclusion` to `Get-ADSBDangerousAcl` to omit specific grants. Each exclusion requires the trustee SID, the target's exact distinguished name and the right shown in the report.
+
+```powershell
+Get-ADSBDangerousAcl -Exclusion @{
+    Trustee = 'S-1-5-21-1-2-3-1100'
+    DistinguishedName = 'CN=Example group,DC=contoso,DC=com'
+    Right = 'WriteDacl'
+}
+```
+
+An ACL read failure yields an `Unreadable` row for that target with the error message. The check continues reading the other ACLs.
 
 ## LapsCoverage
 
-Checks presence of `msLAPS-PasswordExpirationTime` or legacy `ms-Mcs-AdmPwdExpirationTime` on computer objects. Inference: absence of both visible expiry attributes is a lead to review LAPS coverage. The query reads computer identities and tests expiry-attribute presence. It does not read passwords. [LAPS technical reference](https://learn.microsoft.com/en-us/windows-server/identity/laps/laps-technical-reference)
+Checks whether `msLAPS-PasswordExpirationTime` or legacy `ms-Mcs-AdmPwdExpirationTime` is visible on each computer object. When neither attribute is visible, check the computer's LAPS backup configuration and the audit account's read permissions. The query reads computer identities and tests expiry-attribute presence. [LAPS technical reference](https://learn.microsoft.com/en-us/windows-server/identity/laps/laps-technical-reference)
 
 ## GpoSetting
 
-Reads `Get-GPOReport -All -ReportType Xml` computer configuration. Within each GPO it matches the exact English names below and reports configured values where present. An absent name or a value of `Not defined` is reported as not configured in that GPO's report. An exact name without a readable value is reported separately. The policy references identify settings. The XML mappings are unverified in the supplied sources. [Get-GPOReport](https://learn.microsoft.com/en-us/powershell/module/grouppolicy/get-gporeport)
+Reads computer settings from `Get-GPOReport -All -ReportType Xml`. Each result describes a single GPO. An absent setting or one explicitly marked `Not defined` or `Not configured` yields an informational `Not configured` row. A malformed value yields an `Error` row for the setting. A report that cannot be read or parsed yields an `Error` row for the check. [Get-GPOReport](https://learn.microsoft.com/en-us/powershell/module/grouppolicy/get-gporeport)
 
-| Exact policy name | Reference |
-| --- | --- |
-| Domain controller: LDAP server signing requirements | [LDAP signing](https://learn.microsoft.com/en-us/previous-versions/windows/it-pro/windows-10/security/threat-protection/security-policy-settings/domain-controller-ldap-server-signing-requirements) |
-| Domain controller: LDAP server channel binding token requirements | [LDAP channel binding](https://learn.microsoft.com/en-us/windows-server/identity/ad-ds/ldap-channel-binding) |
-| Microsoft network server: Digitally sign communications (always) | [SMB signing](https://learn.microsoft.com/en-us/previous-versions/windows/it-pro/windows-10/security/threat-protection/security-policy-settings/microsoft-network-server-digitally-sign-communications-always) |
-| Microsoft network client: Digitally sign communications (always) | [Companion SMB signing setting](https://learn.microsoft.com/en-us/previous-versions/windows/it-pro/windows-10/security/threat-protection/security-policy-settings/microsoft-network-server-digitally-sign-communications-always) |
-| Network security: Restrict NTLM: Incoming NTLM traffic | [Incoming NTLM traffic](https://learn.microsoft.com/en-us/previous-versions/windows/it-pro/windows-10/security/threat-protection/security-policy-settings/network-security-restrict-ntlm-incoming-ntlm-traffic) |
-| Network security: Restrict NTLM: Audit Incoming NTLM traffic | [Companion audit setting](https://learn.microsoft.com/en-us/previous-versions/windows/it-pro/windows-10/security/threat-protection/security-policy-settings/network-security-restrict-ntlm-incoming-ntlm-traffic) |
-| Network security: Restrict NTLM: Add server exceptions in this domain | [Related NTLM exception setting](https://learn.microsoft.com/en-us/previous-versions/windows/it-pro/windows-10/security/threat-protection/security-policy-settings/network-security-restrict-ntlm-incoming-ntlm-traffic) |
-| Network security: Do not store LAN Manager hash value on next password change | [LM hash storage](https://learn.microsoft.com/en-us/previous-versions/windows/it-pro/windows-10/security/threat-protection/security-policy-settings/network-security-do-not-store-lan-manager-hash-value-on-next-password-change) |
-| Network security: LAN Manager authentication level | [LmCompatibilityLevel](https://learn.microsoft.com/en-us/previous-versions/windows/it-pro/windows-10/security/threat-protection/security-policy-settings/network-security-lan-manager-authentication-level) |
+The paths start at `g:GPO/g:Computer/g:ExtensionData/g:Extension`. The namespace prefix `g` denotes `http://www.microsoft.com/GroupPolicy/Settings`, and `sec` and `reg` denote that namespace with `/Security` and `/Registry` appended, respectively.
+
+- In an extension with `xsi:type="sec:SecuritySettings"`, the check matches `sec:SecurityOptions/sec:KeyName` against `MACHINE\System\CurrentControlSet\` plus the suffix in the table. The value path is relative to `sec:SecurityOptions`. If no typed value is present, `sec:Display/sec:DisplayString` can explicitly mark the setting as undefined.
+- In an extension with `xsi:type="reg:RegistrySettings"`, the check matches `reg:RegistrySetting/reg:KeyPath` against `System\CurrentControlSet\` plus the key portion of the suffix and matches `reg:Value/reg:Name` against the final component. The value path is relative to that `reg:Value`. The extension type and element names are matched by namespace URI, so the XML can use any prefix.
+
+| Policy | Registry key suffix | XML value path | Reference |
+| --- | --- | --- | --- |
+| Domain controller: LDAP server signing requirements | `Services\NTDS\Parameters\LDAPServerIntegrity` | `sec:SettingNumber` or `reg:Number` | [LDAP signing](https://learn.microsoft.com/en-us/windows-server/identity/manage-ldap-signing-group-policy) |
+| Domain controller: LDAP server channel binding token requirements | `Services\NTDS\Parameters\LdapEnforceChannelBinding` | `sec:SettingNumber` or `reg:Number` | [LDAP channel binding](https://learn.microsoft.com/en-us/windows-server/identity/ad-ds/ldap-channel-binding) |
+| Microsoft network server: Digitally sign communications (always) | `Services\LanManServer\Parameters\RequireSecuritySignature` | `sec:SettingNumber` or `sec:SettingBoolean`, or `reg:Number` or `reg:Boolean` | [SMB server signing](https://learn.microsoft.com/en-us/previous-versions/windows/it-pro/windows-10/security/threat-protection/security-policy-settings/microsoft-network-server-digitally-sign-communications-always) |
+| Microsoft network client: Digitally sign communications (always) | `Services\LanmanWorkstation\Parameters\RequireSecuritySignature` | `sec:SettingNumber` or `sec:SettingBoolean`, or `reg:Number` or `reg:Boolean` | [SMB client signing](https://learn.microsoft.com/en-us/previous-versions/windows/it-pro/windows-10/security/threat-protection/security-policy-settings/microsoft-network-client-digitally-sign-communications-always) |
+| Network security: Restrict NTLM: Incoming NTLM traffic | `Control\Lsa\MSV1_0\RestrictReceivingNTLMTraffic` | `sec:SettingNumber` or `reg:Number` | [Incoming NTLM traffic](https://learn.microsoft.com/en-us/previous-versions/windows/it-pro/windows-10/security/threat-protection/security-policy-settings/network-security-restrict-ntlm-incoming-ntlm-traffic) |
+| Network security: Restrict NTLM: Audit Incoming NTLM traffic | `Control\Lsa\MSV1_0\AuditReceivingNTLMTraffic` | `sec:SettingNumber` or `reg:Number` | [Incoming NTLM audit policy](https://learn.microsoft.com/en-us/previous-versions/windows/it-pro/windows-10/security/threat-protection/security-policy-settings/network-security-restrict-ntlm-incoming-ntlm-traffic) |
+| Network security: Restrict NTLM: Add server exceptions in this domain | `Services\Netlogon\Parameters\DCAllowedNTLMServers` | `sec:SettingString` or `sec:SettingStrings/*`, or `reg:String` or `reg:MultiString/*` | [NTLM authentication in this domain](https://learn.microsoft.com/en-us/windows/security/threat-protection/security-policy-settings/network-security-restrict-ntlm-ntlm-authentication-in-this-domain) |
+| Network security: Do not store LAN Manager hash value on next password change | `Control\Lsa\NoLMHash` | `sec:SettingNumber` or `sec:SettingBoolean`, or `reg:Number` or `reg:Boolean` | [LM hash storage](https://learn.microsoft.com/en-us/previous-versions/windows/it-pro/windows-10/security/threat-protection/security-policy-settings/network-security-do-not-store-lan-manager-hash-value-on-next-password-change) |
+| Network security: LAN Manager authentication level | `Control\Lsa\LmCompatibilityLevel` | `sec:SettingNumber` or `reg:Number` | [LAN Manager authentication level](https://learn.microsoft.com/en-us/previous-versions/windows/it-pro/windows-10/security/threat-protection/security-policy-settings/network-security-lan-manager-authentication-level) |

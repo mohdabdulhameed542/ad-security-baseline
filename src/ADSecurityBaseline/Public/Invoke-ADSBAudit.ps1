@@ -1,3 +1,5 @@
+$script:ADSBAuditChecks = @('PrivilegedGroupMember', 'KerberosRisk', 'Delegation', 'AccountHygiene', 'DangerousAcl', 'LapsCoverage', 'GpoSetting')
+
 function Invoke-ADSBAudit {
     [CmdletBinding()]
     param(
@@ -6,10 +8,12 @@ function Invoke-ADSBAudit {
         [string]$OutputPath,
 
         [ValidateSet('PrivilegedGroupMember', 'KerberosRisk', 'Delegation', 'AccountHygiene', 'DangerousAcl', 'LapsCoverage', 'GpoSetting')]
-        [string[]]$Check = @('PrivilegedGroupMember', 'KerberosRisk', 'Delegation', 'AccountHygiene', 'DangerousAcl', 'LapsCoverage', 'GpoSetting'),
+        [string[]]$Check = $script:ADSBAuditChecks,
 
         [ValidateScript({ $_ -gt [timespan]::Zero })]
-        [timespan]$InactiveTimeSpan = [timespan]::FromDays(90)
+        [timespan]$InactiveTimeSpan = [timespan]::FromDays(90),
+
+        [switch]$UseOutputPath
     )
 
     $provider = $null
@@ -19,47 +23,93 @@ function Invoke-ADSBAudit {
         throw 'OutputPath must be a filesystem directory.'
     }
 
+    $started = [datetime]::UtcNow
+    $domain = (Get-ADSBLocalDomain).DNSRoot
+    if ($domain -notmatch '\A[a-z0-9][a-z0-9.-]*\z') {
+        throw 'The local domain does not have a usable DNS name.'
+    }
+
+    if (-not (Test-Path -LiteralPath $directory -PathType Container)) {
+        $null = New-Item -Path $directory -ItemType Directory -Force -ErrorAction Stop
+    }
+    if (-not $UseOutputPath) {
+        $stamp = $started.ToString('yyyyMMdd-HHmmss', [System.Globalization.CultureInfo]::InvariantCulture)
+        $runDirectory = [System.IO.Path]::Combine($directory, "$domain-$stamp")
+        $directory = $runDirectory
+        $suffix = 1
+        while ($true) {
+            try {
+                $null = New-Item -Path $directory -ItemType Directory -ErrorAction Stop
+                break
+            }
+            catch {
+                if (-not (Test-Path -LiteralPath $directory)) {
+                    throw
+                }
+                $directory = "$runDirectory-$suffix"
+                $suffix++
+            }
+        }
+    }
+    $item = Get-Item -LiteralPath $directory -Force -ErrorAction Stop
+    if ($item.Attributes -band [System.IO.FileAttributes]::ReparsePoint) {
+        throw "The run directory is a reparse point: $directory"
+    }
+    if (Get-ChildItem -LiteralPath $directory -Force -ErrorAction Stop | Select-Object -First 1) {
+        throw "The run directory is not empty: $directory"
+    }
+
+    $runPath = [System.IO.Path]::Combine($directory, 'run.json')
+    $null = New-Item -Path $runPath -ItemType File -ErrorAction Stop
+    $htmlPath = [System.IO.Path]::Combine($directory, 'summary.html')
     $byCheck = [ordered]@{}
+    $checks = [ordered]@{}
+    foreach ($name in $script:ADSBAuditChecks) {
+        $checks[$name] = [ordered]@{ Status = 'Skipped'; RowCount = 0 }
+    }
     foreach ($name in $Check) {
         if ($byCheck.Contains($name)) {
             continue
         }
         Write-Verbose "Running $name."
-        $rows = @(switch ($name) {
-            'PrivilegedGroupMember' { Get-ADSBPrivilegedGroupMember }
-            'KerberosRisk'          { Get-ADSBKerberosRisk }
-            'Delegation'            { Get-ADSBDelegation }
-            'AccountHygiene'        { Get-ADSBAccountHygiene -InactiveTimeSpan $InactiveTimeSpan }
-            'DangerousAcl'          { Get-ADSBDangerousAcl }
-            'LapsCoverage'          { Get-ADSBLapsCoverage }
-            'GpoSetting'            { Get-ADSBGpoSetting }
-        })
+        $rows = @()
+        $status = [ordered]@{ Status = 'Completed'; RowCount = 0 }
+        try {
+            $rows = @(switch ($name) {
+                'PrivilegedGroupMember' { Get-ADSBPrivilegedGroupMember -ErrorAction Stop }
+                'KerberosRisk'          { Get-ADSBKerberosRisk -ErrorAction Stop }
+                'Delegation'            { Get-ADSBDelegation -ErrorAction Stop }
+                'AccountHygiene'        { Get-ADSBAccountHygiene -InactiveTimeSpan $InactiveTimeSpan -ErrorAction Stop }
+                'DangerousAcl'          { Get-ADSBDangerousAcl -ErrorAction Stop }
+                'LapsCoverage'          { Get-ADSBLapsCoverage -ErrorAction Stop }
+                'GpoSetting'            { Get-ADSBGpoSetting -Domain $domain -ErrorAction Stop }
+            })
+            $rowErrors = @($rows | Where-Object { $_.Severity -eq 'Error' })
+            if ($rowErrors.Count) {
+                $status.Status = 'Error'
+                $status.Message = $rowErrors.Detail -join "`n"
+            }
+        }
+        catch {
+            $status.Status = 'Error'
+            $status.Message = $_.Exception.Message
+        }
+        $status.RowCount = $rows.Count
+        $checks[$name] = $status
         $byCheck[$name] = $rows
     }
 
-    if (-not (Test-Path -LiteralPath $directory -PathType Container)) {
-        $null = New-Item -Path $directory -ItemType Directory -ErrorAction Stop
-    }
-    $htmlPath = [System.IO.Path]::Combine($directory, 'summary.html')
-    $paths = @{}
     foreach ($entry in $byCheck.GetEnumerator()) {
-        $paths[$entry.Key] = [System.IO.Path]::Combine($directory, "$($entry.Key).csv")
-    }
-    foreach ($path in @($htmlPath) + @($paths.Values)) {
-        $item = Get-Item -LiteralPath $path -Force -ErrorAction SilentlyContinue
-        if ($item -and ($item.PSIsContainer -or ($item.Attributes -band [System.IO.FileAttributes]::ReparsePoint))) {
-            throw "The report path is a directory or a reparse point: $path"
-        }
-    }
-
-    foreach ($entry in $byCheck.GetEnumerator()) {
-        $path = $paths[$entry.Key]
+        $path = [System.IO.Path]::Combine($directory, "$($entry.Key).csv")
         if ($entry.Value.Count -gt 0) {
-            $entry.Value | Export-Csv -LiteralPath $path -NoTypeInformation -Encoding UTF8 -ErrorAction Stop
+            $csvRows = foreach ($row in $entry.Value) {
+                ConvertTo-ADSBCsvRow -Row $row
+            }
+            $csvRows | Export-Csv -LiteralPath $path -NoTypeInformation -Encoding UTF8 -NoClobber -ErrorAction Stop
         }
         else {
             $header = '"' + ($script:ADSBResultColumns -join '","') + '"'
-            Set-Content -LiteralPath $path -Value $header -Encoding UTF8 -ErrorAction Stop
+            $header | Out-File -LiteralPath $path -Encoding UTF8 -NoClobber -ErrorAction Stop
         }
     }
 
@@ -70,7 +120,11 @@ function Invoke-ADSBAudit {
         '<body><h1>AD security audit</h1>'
         foreach ($entry in $byCheck.GetEnumerator()) {
             '<h2>{0}</h2>' -f [System.Net.WebUtility]::HtmlEncode($entry.Key)
-            '<p>{0} rows</p>' -f $entry.Value.Count
+            $status = $checks[$entry.Key]
+            '<p>{0}. {1} rows.</p>' -f $status.Status, $status.RowCount
+            if ($status.Message) {
+                '<p>{0}</p>' -f [System.Net.WebUtility]::HtmlEncode($status.Message)
+            }
             '<table><thead>'
             ConvertTo-ADSBHtmlRow -Values $script:ADSBResultColumns -Header
             '</thead><tbody>'
@@ -84,7 +138,17 @@ function Invoke-ADSBAudit {
         }
         '</body></html>'
     )
-    Set-Content -LiteralPath $htmlPath -Value $html -Encoding UTF8 -ErrorAction Stop
+    $html | Out-File -LiteralPath $htmlPath -Encoding UTF8 -NoClobber -ErrorAction Stop
+
+    $run = [ordered]@{
+        Domain        = $domain
+        StartedUtc    = $started.ToString('o')
+        EndedUtc      = [datetime]::UtcNow.ToString('o')
+        ModuleVersion = [string]$MyInvocation.MyCommand.Module.Version
+        Checks        = $checks
+    }
+    $json = ConvertTo-Json -InputObject $run -Depth 4
+    Set-Content -LiteralPath $runPath -Value $json -Encoding UTF8 -ErrorAction Stop
 
     foreach ($rows in $byCheck.Values) {
         $rows
