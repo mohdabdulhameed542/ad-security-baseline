@@ -24,8 +24,8 @@ jobs:
       - name: Install check dependencies
         shell: pwsh
         run: |
-          Install-Module -Name Pester -MinimumVersion 5.0.0 -Scope CurrentUser -Force -AllowClobber
-          Install-Module -Name PSScriptAnalyzer -Scope CurrentUser -Force
+          Install-Module -Name Pester -RequiredVersion 5.7.1 -Scope CurrentUser -Force -AllowClobber
+          Install-Module -Name PSScriptAnalyzer -RequiredVersion 1.24.0 -Scope CurrentUser -Force
       - name: Run checks
         shell: pwsh
         run: |
@@ -36,8 +36,8 @@ jobs:
         shell: powershell
         run: |
           Install-PackageProvider -Name NuGet -MinimumVersion 2.8.5.201 -Scope CurrentUser -Force
-          Install-Module -Name Pester -MinimumVersion 5.0.0 -MaximumVersion 5.999.999 -Scope CurrentUser -Force -AllowClobber
-          Install-Module -Name PSScriptAnalyzer -Scope CurrentUser -Force
+          Install-Module -Name Pester -RequiredVersion 5.7.1 -Scope CurrentUser -Force -AllowClobber
+          Install-Module -Name PSScriptAnalyzer -RequiredVersion 1.24.0 -Scope CurrentUser -Force
       - name: Run checks in Windows PowerShell 5.1
         shell: powershell
         run: |
@@ -55,8 +55,8 @@ jobs:
           $zip = Join-Path $env:RUNNER_TEMP 'pwsh74.zip'
           Invoke-WebRequest -Uri 'https://github.com/PowerShell/PowerShell/releases/download/v7.4.6/PowerShell-7.4.6-win-x64.zip' -OutFile $zip
           Expand-Archive -Path $zip -DestinationPath (Join-Path $env:RUNNER_TEMP 'pwsh74')
-          Install-Module -Name Pester -MinimumVersion 5.0.0 -Scope CurrentUser -Force -AllowClobber
-          Install-Module -Name PSScriptAnalyzer -Scope CurrentUser -Force
+          Install-Module -Name Pester -RequiredVersion 5.7.1 -Scope CurrentUser -Force -AllowClobber
+          Install-Module -Name PSScriptAnalyzer -RequiredVersion 1.24.0 -Scope CurrentUser -Force
       - name: Run checks in PowerShell 7.4
         shell: pwsh
         run: |

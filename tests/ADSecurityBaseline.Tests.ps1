@@ -137,6 +137,21 @@ Describe 'Audit checks' {
         $row.Detail | Should -Match 'age unavailable'
     }
 
+    It 'reports accounts restricted to DES keys by USE_DES_KEY_ONLY as High' {
+        $script:desOnly = Get-TestAccount -Name 'DES only' -Rid 1130 -Uac 0x200200
+        Mock -CommandName Get-ADUser -ModuleName ADSecurityBaseline -MockWith { $script:desOnly } -ParameterFilter { $Filter -eq '*' }
+        Mock -CommandName Get-ADComputer -ModuleName ADSecurityBaseline -MockWith {}
+        Mock -CommandName Get-ADUser -ModuleName ADSecurityBaseline -MockWith {
+            [pscustomobject]@{ Name = 'krbtgt'; DistinguishedName = 'CN=krbtgt,DC=contoso,DC=com'; pwdLastSet = [datetime]::UtcNow.AddDays(-5).ToFileTimeUtc() }
+        } -ParameterFilter { "$Identity" -eq 'S-1-5-21-1-2-3-502' }
+
+        $rows = @(Get-ADSBKerberosRisk)
+        $desRows = @($rows | Where-Object { $_.ObjectName -eq 'DES only' -and $_.Severity -eq 'High' })
+        $desRows | Should -HaveCount 1
+        $desRows[0].Check | Should -Be 'KerberosRisk'
+        $desRows[0].Detail | Should -Match 'DES'
+    }
+
     It 'finds the requested delegation types and excludes DCs from unconstrained delegation findings' {
         $script:operator = Get-TestAccount -Name 'Delegating operator' -Rid 1130 -Uac 0x80200
         $script:sensitive = Get-TestAccount -Name 'Sensitive operator' -Rid 1131 -Uac 0x100200

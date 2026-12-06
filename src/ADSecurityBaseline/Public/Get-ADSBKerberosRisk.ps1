@@ -15,6 +15,12 @@ function Get-ADSBKerberosRisk {
             Get-ADSBResult -Check KerberosRisk -Severity High -ObjectName $name -DistinguishedName $dn -Detail 'Kerberos pre-authentication is disabled (DONT_REQUIRE_PREAUTH).' -Reference $script:ADSBReference.Uac
         }
 
+        if ($account.ObjectClass -eq 'user' -and ($account.userAccountControl -band 0x200000)) {
+            # Reported separately from the msDS-SupportedEncryptionTypes check below, so an account can appear in both.
+            $detail = 'The account is restricted to DES Kerberos keys (USE_DES_KEY_ONLY), which current Windows versions disable by default. This is separate from the msDS-SupportedEncryptionTypes check.'
+            Get-ADSBResult -Check KerberosRisk -Severity High -ObjectName $name -DistinguishedName $dn -Detail $detail -Reference $script:ADSBReference.KerberosRc4
+        }
+
         $types = [int]$account.'msDS-SupportedEncryptionTypes'
         if ($types -band 0x7) {
             $weakTypes = @(
