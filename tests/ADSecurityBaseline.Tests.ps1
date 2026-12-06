@@ -137,6 +137,23 @@ Describe 'Audit checks' {
         $row.Detail | Should -Match 'age unavailable'
     }
 
+    It 'names a renamed krbtgt account when its password age is unreadable' {
+        Mock -CommandName Get-ADUser -ModuleName ADSecurityBaseline -MockWith {
+            [pscustomobject]@{ Name = 'kdc-renamed'; DistinguishedName = 'CN=kdc-renamed,DC=contoso,DC=com'; pwdLastSet = 0 }
+        } -ParameterFilter { "$Identity" -eq 'S-1-5-21-1-2-3-502' }
+        $row = @(Get-ADSBKerberosRisk) | Where-Object Detail -Match 'age unavailable'
+        $row.ObjectName | Should -Be 'kdc-renamed'
+    }
+
+    It 'keeps earlier findings and reports a failed krbtgt lookup' {
+        $script:desOnly = Get-TestAccount -Name 'DES only' -Rid 1130 -Uac 0x200200
+        Mock -CommandName Get-ADUser -ModuleName ADSecurityBaseline -MockWith { $script:desOnly } -ParameterFilter { $Filter -eq '*' }
+        Mock -CommandName Get-ADUser -ModuleName ADSecurityBaseline -MockWith { throw 'server unavailable' } -ParameterFilter { "$Identity" -eq 'S-1-5-21-1-2-3-502' }
+        $rows = @(Get-ADSBKerberosRisk)
+        @($rows | Where-Object ObjectName -eq 'DES only') | Should -Not -BeNullOrEmpty
+        ($rows | Where-Object Detail -Match 'lookup failed').Severity | Should -Be 'Review'
+    }
+
     It 'reports accounts restricted to DES keys by USE_DES_KEY_ONLY as High' {
         $script:desOnly = Get-TestAccount -Name 'DES only' -Rid 1130 -Uac 0x200200
         Mock -CommandName Get-ADUser -ModuleName ADSecurityBaseline -MockWith { $script:desOnly } -ParameterFilter { $Filter -eq '*' }

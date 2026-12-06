@@ -43,7 +43,13 @@ function Get-ADSBKerberosRisk {
     }
 
     # RID 502 finds the KDC service account even if it has been renamed.
-    $krbtgt = Get-ADUser -Identity "$($domain.DomainSID)-502" -Properties pwdLastSet -Server $domain.PDCEmulator -ErrorAction Stop
+    $krbtgt = $null
+    try {
+        $krbtgt = Get-ADUser -Identity "$($domain.DomainSID)-502" -Properties pwdLastSet -Server $domain.PDCEmulator -ErrorAction Stop
+    }
+    catch {
+        $lookupError = $_.Exception.Message
+    }
     if ($krbtgt -and $krbtgt.pwdLastSet -gt 0) {
         $lastSet = [datetime]::FromFileTimeUtc($krbtgt.pwdLastSet)
         $age = [math]::Floor(([datetime]::UtcNow - $lastSet).TotalDays)
@@ -51,6 +57,9 @@ function Get-ADSBKerberosRisk {
         Get-ADSBResult -Check KerberosRisk -Severity Information -ObjectName $krbtgt.Name -DistinguishedName $krbtgt.DistinguishedName -Detail $detail -Reference $script:ADSBReference.Krbtgt
     }
     else {
-        Get-ADSBResult -Check KerberosRisk -Severity Review -ObjectName krbtgt -DistinguishedName $krbtgt.DistinguishedName -Detail 'Password age unavailable from the krbtgt lookup.' -Reference $script:ADSBReference.Krbtgt
+        $kdcName = if ($krbtgt -and $krbtgt.Name) { $krbtgt.Name } else { 'krbtgt' }
+        $detail = 'Password age unavailable from the krbtgt lookup.'
+        if ($lookupError) { $detail = 'Password age unavailable: the krbtgt lookup failed ({0}).' -f $lookupError }
+        Get-ADSBResult -Check KerberosRisk -Severity Review -ObjectName $kdcName -DistinguishedName $krbtgt.DistinguishedName -Detail $detail -Reference $script:ADSBReference.Krbtgt
     }
 }
