@@ -18,7 +18,11 @@ $rsatCommands = @{
 }
 $available = @{}
 foreach ($name in 'ActiveDirectory', 'GroupPolicy') {
-    $available[$name] = [bool](Get-Module -ListAvailable -Name $name)
+    # GroupPolicy does not declare Core compatibility, so PowerShell 7 lists it only with -SkipEditionCheck.
+    $available[$name] = [bool](Get-Module -ListAvailable -SkipEditionCheck -Name $name)
+    if ($available[$name]) {
+        Import-Module -Name $name -SkipEditionCheck -ErrorAction Stop
+    }
 }
 
 $unverified = @{}

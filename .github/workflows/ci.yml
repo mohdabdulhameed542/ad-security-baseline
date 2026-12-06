@@ -29,6 +29,6 @@ jobs:
       - name: Run checks
         shell: pwsh
         run: |
-          $rsatAvailable = [bool](Get-Module -ListAvailable -Name ActiveDirectory) -and
-            [bool](Get-Module -ListAvailable -Name GroupPolicy)
+          $rsatAvailable = [bool](Get-Module -ListAvailable -SkipEditionCheck -Name ActiveDirectory) -and
+            [bool](Get-Module -ListAvailable -SkipEditionCheck -Name GroupPolicy)
           ./build/Invoke-Checks.ps1 -RequireRsat:$rsatAvailable
